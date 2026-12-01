@@ -67,7 +67,7 @@ button{font:inherit;cursor:pointer}
 <div id="sheet" onclick="if(event.target===this)closeSheet()"><div id="sheetIn"></div></div>
 <div id="toast"></div>
 <script>
-var VERSION = 11;
+var VERSION = 12;
 var SB = 'https://ozjlcmyheosczikxnfxk.supabase.co';
 var KEY = 'sb_publishable_qFb_Fu730Wqx8mtmtA_Yyg_rNzCuY3h';
 var TOKEN = '', S = null, FILT = 'all', SEL = {}, TICK = null, LOGN = 10;
@@ -216,7 +216,7 @@ function listHtml(list,sel){
 function vCrew(){
   var r=running(),h='';
   if(r){
-    h+='<div class="card"><h2>On the clock <span>since '+tm(r.start_at)+'</span></h2><div class="big" id="el">'+hm(hrs(r))+'</div><div style="margin:4px 0 2px"><b>'+esc(lbl(r))+'</b></div>'+
+    h+='<div class="card"><h2>On the clock <span>since '+tm(r.start_at)+'</span></h2><div class="big" id="el">'+hm(hrs(r))+'</div><div style="margin:4px 0 2px"><b>'+esc(lbl(r))+'</b></div>'+(PREVIEW?'':'<div class="sm"><a href="#" onclick="startForm();return false">Change start time</a></div>')+
       '<label>What you are doing</label><textarea id="rn" onblur="saveNote()" placeholder="Notes for this stretch">'+esc(r.note||'')+'</textarea>'+
       '<button class="b alt" onclick="switchForm()">Switch to something else</button><button class="b red" onclick="clockOut()">Clock out</button></div>';
   }else{
@@ -233,6 +233,12 @@ function clockIn(){if(pv())return;var p=pick('cw'),n=$('cn').value;store('kvLast
 function saveNote(){var r=running();if(PREVIEW||!r||!$('rn'))return;var v=$('rn').value;if(v===(r.note||''))return;r.note=v;rpc('crew_note',{p_token:TOKEN,p_note:v}).catch(function(){});}
 function clockOut(){if(pv())return;var n=$('rn')?$('rn').value:'';if(!confirm('Clock out now?'))return;
   where().then(function(l){return act('crew_clock_out',{p_token:TOKEN,p_note:n,p_lat:l.lat||null,p_lng:l.lng||null,p_acc:l.acc||null},function(){toast('Clocked out');});});}
+function startForm(){if(pv())return;var r=running();if(!r)return;
+  sheet('<h3>Change start time</h3><div class="mut sm">Forgot to clock in? Set when you really started. If that runs into your last entry, its end moves back to match; set the start later again and it gets that time back. Josh sees this change.</div><div class="grid2"><div><label>Date</label><input type="date" id="sd" value="'+ymd(r.start_at)+'" max="'+ymd(new Date())+'"></div><div><label>Started at</label><input type="time" id="st" value="'+hhmm(r.start_at)+'"></div></div>'+
+    '<button class="b" onclick="doStart()">Save</button><button class="b ghost" onclick="closeSheet()">Cancel</button>');}
+function doStart(){var d=$('sd').value,t=$('st').value;if(!d||!t)return alert('Pick the date and time you started');var s=new Date(d+'T'+t+':00');
+  if(s.getTime()>Date.now()+6e4)return alert('That start is in the future');
+  act('crew_set_start',{p_token:TOKEN,p_start:s.toISOString()},function(){closeSheet();toast('Start time changed');});}
 function switchForm(){if(pv())return;var r=running();if(!r)return;
   sheet('<h3>Switch</h3><div class="mut sm">This ends "'+esc(lbl(r))+'" now and starts the next thing. You stay on the clock.</div>'+
     '<label>Notes for what you just finished</label><textarea id="sdn">'+esc($('rn')?$('rn').value:(r.note||''))+'</textarea>'+
