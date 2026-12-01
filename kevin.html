@@ -67,7 +67,7 @@ button{font:inherit;cursor:pointer}
 <div id="sheet" onclick="if(event.target===this)closeSheet()"><div id="sheetIn"></div></div>
 <div id="toast"></div>
 <script>
-var VERSION = 12;
+var VERSION = 13;
 var SB = 'https://ozjlcmyheosczikxnfxk.supabase.co';
 var KEY = 'sb_publishable_qFb_Fu730Wqx8mtmtA_Yyg_rNzCuY3h';
 var TOKEN = '', S = null, FILT = 'all', SEL = {}, TICK = null, LOGN = 10;
@@ -216,7 +216,7 @@ function listHtml(list,sel){
 function vCrew(){
   var r=running(),h='';
   if(r){
-    h+='<div class="card"><h2>On the clock <span>since '+tm(r.start_at)+'</span></h2><div class="big" id="el">'+hm(hrs(r))+'</div><div style="margin:4px 0 2px"><b>'+esc(lbl(r))+'</b></div>'+(PREVIEW?'':'<div class="sm"><a href="#" onclick="startForm();return false">Change start time</a></div>')+
+    h+='<div class="card"><h2>On the clock <span>since '+tm(r.start_at)+'</span></h2><div class="big" id="el">'+hm(hrs(r))+'</div><div style="margin:4px 0 2px"><b>'+esc(lbl(r))+'</b></div>'+(PREVIEW?'':'<div class="sm"><a href="#" onclick="startForm();return false">Ask to change start time</a></div>')+(r.req_start?'<div class="sm" style="margin-top:4px"><b style="color:var(--amb,#b7791f)">Waiting for Josh:</b> start '+tm(r.req_start)+(ymd(r.req_start)!==ymd(new Date())?' '+dlbl(ymd(r.req_start)):'')+(PREVIEW?'':' · <a href="#" onclick="if(confirm(\'Cancel this request?\'))act(\'crew_start_cancel\',{p_token:TOKEN,p_entry:\''+r.id+'\'},function(){toast(\'Cancelled\');});return false">Cancel</a>')+'</div>':'')+
       '<label>What you are doing</label><textarea id="rn" onblur="saveNote()" placeholder="Notes for this stretch">'+esc(r.note||'')+'</textarea>'+
       '<button class="b alt" onclick="switchForm()">Switch to something else</button><button class="b red" onclick="clockOut()">Clock out</button></div>';
   }else{
@@ -233,12 +233,16 @@ function clockIn(){if(pv())return;var p=pick('cw'),n=$('cn').value;store('kvLast
 function saveNote(){var r=running();if(PREVIEW||!r||!$('rn'))return;var v=$('rn').value;if(v===(r.note||''))return;r.note=v;rpc('crew_note',{p_token:TOKEN,p_note:v}).catch(function(){});}
 function clockOut(){if(pv())return;var n=$('rn')?$('rn').value:'';if(!confirm('Clock out now?'))return;
   where().then(function(l){return act('crew_clock_out',{p_token:TOKEN,p_note:n,p_lat:l.lat||null,p_lng:l.lng||null,p_acc:l.acc||null},function(){toast('Clocked out');});});}
-function startForm(){if(pv())return;var r=running();if(!r)return;
-  sheet('<h3>Change start time</h3><div class="mut sm">Forgot to clock in? Set when you really started. If that runs into your last entry, its end moves back to match; set the start later again and it gets that time back. Josh sees this change.</div><div class="grid2"><div><label>Date</label><input type="date" id="sd" value="'+ymd(r.start_at)+'" max="'+ymd(new Date())+'"></div><div><label>Started at</label><input type="time" id="st" value="'+hhmm(r.start_at)+'"></div></div>'+
-    '<button class="b" onclick="doStart()">Save</button><button class="b ghost" onclick="closeSheet()">Cancel</button>');}
+function startForm(){if(pv())return;var r=running();if(!r)return;var st=r.req_start||r.start_at;
+  sheet('<h3>Ask to change start time</h3><div class="mut sm">Forgot to clock in? Set when you really started. Josh has to approve it before it counts. If it runs into your last entry, that entry\'s end moves back to match; a later start gives that time back.</div><div class="grid2"><div><label>Date</label><input type="date" id="sd" value="'+ymd(st)+'" max="'+ymd(new Date())+'"></div><div><label>Started at</label><input type="time" id="st" value="'+hhmm(st)+'"></div></div>'+
+    '<button class="b" onclick="doStart()">Send to Josh</button><button class="b ghost" onclick="closeSheet()">Cancel</button>');}
 function doStart(){var d=$('sd').value,t=$('st').value;if(!d||!t)return alert('Pick the date and time you started');var s=new Date(d+'T'+t+':00');
   if(s.getTime()>Date.now()+6e4)return alert('That start is in the future');
-  act('crew_set_start',{p_token:TOKEN,p_start:s.toISOString()},function(){closeSheet();toast('Start time changed');});}
+  act('crew_set_start',{p_token:TOKEN,p_start:s.toISOString()},function(){closeSheet();toast('Sent to Josh');});}
+function startDecide(id,ok){if(!ok&&!confirm('Deny this start time change?'))return;act('crew_start_decide',{p_token:TOKEN,p_entry:id,p_ok:ok},function(){toast(ok?'Approved':'Denied');});}
+function startApproveCard(){var q=(S.entries||[]).filter(function(e){return e.req_start;});if(!q.length)return '';
+  return '<div class="card"><h2>Start time change to approve</h2>'+q.map(function(e){return '<div style="margin-bottom:8px"><div><b>'+esc(lbl(e))+'</b></div><div class="sm">Start '+dlbl(ymd(e.start_at))+' '+tm(e.start_at)+' → '+(ymd(e.req_start)!==ymd(e.start_at)?dlbl(ymd(e.req_start))+' ':'')+tm(e.req_start)+(e.end_at?' · clocked out '+tm(e.end_at):' · still on the clock')+'</div><div class="mut sm">If it runs into the entry before, that entry\'s end moves back to match.</div>'+
+    '<div class="grid2" style="margin-top:6px"><button class="b" style="margin:0" onclick="startDecide(\''+e.id+'\',true)">Approve</button><button class="b alt" style="margin:0" onclick="startDecide(\''+e.id+'\',false)">Deny</button></div></div>';}).join('')+'</div>';}
 function switchForm(){if(pv())return;var r=running();if(!r)return;
   sheet('<h3>Switch</h3><div class="mut sm">This ends "'+esc(lbl(r))+'" now and starts the next thing. You stay on the clock.</div>'+
     '<label>Notes for what you just finished</label><textarea id="sdn">'+esc($('rn')?$('rn').value:(r.note||''))+'</textarea>'+
@@ -350,7 +354,7 @@ function payCard(){
 function vOwner(){
   var r=running(),all=done(),h='';
   h+='<div class="card"><h2>Right now</h2>'+(r?'<div><b style="color:var(--g)">On the clock</b> since '+tm(r.start_at)+' · '+hm(hrs(r))+'</div><div>'+esc(lbl(r))+'</div>'+(r.note?'<div class="mut sm" style="white-space:pre-wrap">'+esc(r.note)+'</div>':'')+(r.in_lat?'<div class="mut sm">Clocked in '+place(r.in_lat,r.in_lng)+'</div>':''):'<div class="mut">Not clocked in'+(all.length?' · last out '+dlbl(ymd(all[0].end_at))+' '+tm(all[0].end_at):'')+'</div>')+'</div>';
-  h='<button class="b alt" style="margin:0 0 12px" onclick="setPreview(true)">See what '+esc(S.who)+' sees</button>'+payCard()+reqCard()+h+totalsCard();
+  h='<button class="b alt" style="margin:0 0 12px" onclick="setPreview(true)">See what '+esc(S.who)+' sees</button>'+startApproveCard()+payCard()+reqCard()+h+totalsCard();
   h+=trackCard();
   var owe=all.filter(function(e){return e.reimburse&&!e.reimbursed_at;});
   var list=shown();
@@ -359,7 +363,7 @@ function vOwner(){
   h+=stubCard();
   var lg=S.log||[];
   h+='<div class="card"><h2>Changes '+esc(S.who)+' made <span>'+lg.length+'</span></h2>'+(lg.length?lg.slice(0,LOGN).map(function(l){var has=l.what!=='deleted'&&S.entries.some(function(x){return x.id===l.entry_id;});
-      return '<div class="row'+(has?' tap" onclick="entForm(\''+l.entry_id+'\')':'')+'"><div class="f"><div><b>'+({added:'Added time by hand',changed:'Changed an entry',deleted:'Deleted an entry'}[l.what]||esc(l.what))+'</b> <span class="mut sm">'+dlbl(ymd(l.at))+' '+tm(l.at)+'</span></div><div class="sm" style="white-space:pre-wrap">'+esc(l.detail||'')+'</div></div></div>';}).join('')+
+      return '<div class="row'+(has?' tap" onclick="entForm(\''+l.entry_id+'\')':'')+'"><div class="f"><div><b>'+({added:'Added time by hand',changed:'Changed an entry',deleted:'Deleted an entry',asked:'Asked to change a start time',denied:'Start time change denied'}[l.what]||esc(l.what))+'</b> <span class="mut sm">'+dlbl(ymd(l.at))+' '+tm(l.at)+'</span></div><div class="sm" style="white-space:pre-wrap">'+esc(l.detail||'')+'</div></div></div>';}).join('')+
       (lg.length>LOGN?'<button class="s" style="margin-top:8px" onclick="LOGN+=20;render()">Show more</button>':''):'<div class="mut sm">Nothing yet. Time he adds by hand, time changes and deletes show up here with the date and time he did it. Clocking in and out and notes are not listed.</div>')+'</div>';
   var lgn=S.logins||[];
   h+='<div class="card"><h2>'+esc(S.who)+'\'s sign-ins <span>only you see this</span></h2>'+
