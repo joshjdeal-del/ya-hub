@@ -315,7 +315,7 @@ function vClock(){
   if(r){
     var j=job(r.job_id);
     h+='<div class="card"><h2>On the clock'+(j&&j.billable?'<span class="pill">billable</span>':'')+'</h2><div class="big" id="clk">'+hm(hrs(r.start_at))+'</div>'+
-      '<div class="mut">'+esc(jobName(j))+' · since '+tm(r.start_at)+' · <a href="#" onclick="startForm();return false">'+(admin()?'Change start':'Ask to change start')+'</a></div>'+startReqLine(r)+
+      '<div class="mut">'+esc(jobName(j))+' · since '+tm(r.start_at)+' · <a href="#" onclick="startForm();return false">'+(mgr()?'Change start':'Ask to change start')+'</a></div>'+startReqLine(r)+
       '<label>What are you doing</label><textarea id="rn" onblur="saveNote()">'+esc(r.note)+'</textarea>'+
       '<label>Switch to</label><select id="sp">'+jobOptions(r.job_id)+'</select>'+
       '<button class="b alt" onclick="doSwitch()">Switch job</button>'+
@@ -402,15 +402,15 @@ function doSwitch(){var j=$('sp').value;if(!j)return alert('Pick a job');busy(tr
 function doOut(){if(!confirm('Clock out now?'))return;var n=$('rn').value;$('rn').value='';busy(true);
   var rid=(running()||{}).id;
   where().then(function(l){return act('clock_out',{p_token:TOKEN,p_note:n,p_lat:l.lat,p_lng:l.lng,p_acc:l.acc},function(){toast('Clocked out');var e=S.entries.filter(function(x){return x.id===rid;})[0];if(e&&e.end_at&&hrs(e.start_at,e.end_at)*60>=2)splitForm(rid,true);});});}
-function startReqLine(r){var q=(S.requests||[]).filter(function(x){return x.entry_id===r.id&&x.type==='Start time'&&x.status==='pending';})[0];return q?'<div class="mut sm">Asked Josh to change the start to '+tm(q.new_start)+' (waiting)</div>':'';}
-function startForm(){var r=running();if(!r)return;var m=admin();
-  sheet('<h3>'+(m?'Change start time':'Ask to change start time')+'</h3><div class="mut sm">Forgot to clock in? Set when you really started. If that runs into your last entry, its end moves back to match; set the start later again and it gets that time back.'+(m?'':' Josh approves the change before it counts.')+'</div>'+
+function startReqLine(r){var q=(S.requests||[]).filter(function(x){return x.entry_id===r.id&&x.type==='Start time'&&x.status==='pending';})[0];return q?'<div class="mut sm">Asked to change the start to '+tm(q.new_start)+' (waiting for approval)</div>':'';}
+function startForm(){var r=running();if(!r)return;var m=mgr();
+  sheet('<h3>'+(m?'Change start time':'Ask to change start time')+'</h3><div class="mut sm">Forgot to clock in? Set when you really started. If that runs into your last entry, its end moves back to match; set the start later again and it gets that time back.'+(m?' It is saved with your name as the approver.':' Josh, Paul or Justin has to approve it before it counts.')+'</div>'+
     '<div class="grid2"><div><label>Date</label><input type="date" id="ssd" value="'+ymd(r.start_at)+'" max="'+today()+'"></div><div><label>Started at</label><input type="time" id="sst" value="'+hhmm(r.start_at)+'"></div></div>'+
     (m?'':'<label>Note for Josh (optional)</label><input id="ssn" placeholder="Forgot to clock in">')+
-    '<button class="b" onclick="doStart()">'+(m?'Save':'Send to Josh')+'</button><button class="b ghost" onclick="closeSheet()">Cancel</button>');}
+    '<button class="b" onclick="doStart()">'+(m?'Save':'Send for approval')+'</button><button class="b ghost" onclick="closeSheet()">Cancel</button>');}
 function doStart(){var d=$('ssd').value,t=$('sst').value;if(!d||!t)return alert('Pick the date and time you started');var s=localIso(d,t);
   if(new Date(s).getTime()>Date.now()+6e4)return alert('That start is in the future');
-  act('set_start',{p_token:TOKEN,p_start:s,p_note:$('ssn')?$('ssn').value:''},function(){closeSheet();toast(admin()?'Start time changed':'Sent to Josh');});}
+  act('set_start',{p_token:TOKEN,p_start:s,p_note:$('ssn')?$('ssn').value:''},function(){closeSheet();toast(mgr()?'Start time changed':'Sent for approval');});}
 function saveNote(){var r=running();var v=$('rn').value;if(r&&v!==(r.note||'')){r.note=v;rpc('set_running_note',{p_token:TOKEN,p_note:v},true).catch(function(){});}}
 function startOn(jobId){SUB.pickJob=jobId;var r=running();
   if(r){if(!confirm('Switch your clock to '+jobById(jobId)+'?'))return;busy(true);
@@ -959,10 +959,10 @@ function tReq(){
   return '<div class="card"><h2>Waiting</h2>'+(pend.length?'<div class="list">'+pend.map(function(q){
     var ex=q.type==='Start time'?'<div class="mut sm">Start '+(function(){var e=S.entries.filter(function(x){return x.id===q.entry_id;})[0];return e?tm(e.start_at)+' → ':'';})()+tm(q.new_start)+' (earlier entry that overlaps gets its end moved back)</div>':(q.type==='Fix'||q.type==='Missing time')?'<div class="mut sm">'+tm(q.new_start)+' – '+tm(q.new_end)+(q.new_job_id?' · '+esc(jobById(q.new_job_id)):'')+'</div>':'';
     return '<div><b>'+esc(person(q.person_id).name)+'</b> · '+esc(q.type)+' · '+dlbl(q.day)+' · '+f2(q.hours)+' h'+ex+(q.note?'<div class="mut sm">'+esc(q.note)+'</div>':'')+
-      (q.type==='Start time'&&!admin()?'<div class="mut sm" style="margin-top:4px">Josh approves start time changes.</div></div>':'<div class="row" style="margin-top:6px"><button class="s pri" onclick="act(\'decide_request\',{p_token:TOKEN,p_id:\''+q.id+'\',p_ok:true,p_note:\'\'})">Approve</button><button class="s" onclick="var n=prompt(\'Reason (optional)\');if(n!==null)act(\'decide_request\',{p_token:TOKEN,p_id:\''+q.id+'\',p_ok:false,p_note:n})">Deny</button></div></div>');}).join('')+'</div>':'<div class="mut">Nothing waiting</div>')+'</div>'+
+      ('<div class="row" style="margin-top:6px"><button class="s pri" onclick="act(\'decide_request\',{p_token:TOKEN,p_id:\''+q.id+'\',p_ok:true,p_note:\'\'})">Approve</button><button class="s" onclick="var n=prompt(\'Reason (optional)\');if(n!==null)act(\'decide_request\',{p_token:TOKEN,p_id:\''+q.id+'\',p_ok:false,p_note:n})">Deny</button></div></div>');}).join('')+'</div>':'<div class="mut">Nothing waiting</div>')+'</div>'+
     '<button class="b alt" style="margin:0 0 12px" onclick="addLeaveForm()">Add sick / PTO / holiday / unpaid</button>'+
     (Object.keys(ytd).length?'<div class="card"><h2>Time off this year</h2>'+Object.keys(ytd).map(function(p){return '<div><b>'+esc(p)+'</b> · '+Object.keys(ytd[p]).map(function(t){return esc(t)+' '+f2(ytd[p][t])+' h';}).join(' · ')+'</div>';}).join('')+'</div>':'')+
-    '<div class="card"><h2>Decided</h2>'+(done.length?'<div class="list">'+done.map(function(q){return '<div class="row"><div class="f">'+esc(person(q.person_id).name)+' · '+esc(q.type)+' · '+dlbl(q.day)+' · '+f2(q.hours)+' h'+(q.note?'<div class="mut sm">'+esc(q.note)+'</div>':'')+'</div><span class="pill '+(q.status==='approved'?'':'red')+'">'+q.status+'</span></div>';}).join('')+'</div>':'<div class="mut">None</div>')+'</div>';
+    '<div class="card"><h2>Decided</h2>'+(done.length?'<div class="list">'+done.map(function(q){return '<div class="row"><div class="f">'+esc(person(q.person_id).name)+' · '+esc(q.type)+' · '+dlbl(q.day)+' · '+f2(q.hours)+' h'+(q.note?'<div class="mut sm">'+esc(q.note)+'</div>':'')+(q.decided_by?'<div class="mut sm">'+(q.status==='approved'?'Approved':q.status==='denied'?'Denied':'Decided')+' by '+esc(person(q.decided_by).name)+(q.decided_at?' · '+dlbl(ymd(q.decided_at))+' '+tm(q.decided_at):'')+'</div>':'')+'</div><span class="pill '+(q.status==='approved'?'':'red')+'">'+q.status+'</span></div>';}).join('')+'</div>':'<div class="mut">None</div>')+'</div>';
 }
 function addLeaveForm(){
   sheet('<h3>Add time off</h3><label>Person</label><select id="ap">'+staff().map(function(p){return '<option value="'+p.id+'">'+esc(p.name)+'</option>';}).join('')+'</select><label>Type</label><select id="at"><option>Sick</option><option>PTO</option><option>Holiday</option><option>Unpaid</option></select>'+
