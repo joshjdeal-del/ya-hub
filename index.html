@@ -949,8 +949,17 @@ function entryForm(id){
     '<label>Job</label><select id="ej">'+jobOptions(e.job_id,true)+'</select><label><input type="checkbox" id="eb" style="width:auto" '+(e.billable?'checked':'')+'> Billable</label><label>Note</label><textarea id="en">'+esc(e.note||'')+'</textarea>'+
     (id&&!e.end_at?'<button class="b red" onclick="$(\'ee\').value=\''+hhmm(new Date().toISOString())+'\';saveEntry(\''+id+'\')">Clock out now</button>':'')+
     (id?'<button class="b alt" onclick="splitForm(\''+id+'\')">Break this time into parts</button>':'')+
+    (canReopen(e)?'<button class="b alt" onclick="reopenEntry(\''+id+'\')">Still clocked in (undo clock-out)</button>':'')+
     '<button class="b" onclick="saveEntry(\''+(id||'')+'\')">Save</button>'+(id?'<button class="b ghost" style="color:var(--red)" onclick="if(confirm(\'Delete this entry?\'))act(\'delete_entry\',{p_token:TOKEN,p_id:\''+id+'\'},closeSheet)">Delete</button>':'')+'<button class="b ghost" onclick="closeSheet()">Cancel</button>');
 }
+/* Undo a clock-out (Josh, Paul, Justin): only the person's latest entry, nothing else running, not billed, not from the farm app. The database checks the same. */
+function canReopen(e){if(!e||!e.id||!e.end_at||!mgr()||e.billed_at||e.ft_id)return false;if(running(e.person_id))return false;
+  if(new Date(e.start_at)<new Date(Date.now()-864e5))return false;
+  return !(S.entries||[]).some(function(x){return x.person_id===e.person_id&&x.id!==e.id&&!x.deleted&&x.start_at>=e.end_at;});}
+function reopenEntry(id){var e=S.entries.filter(function(x){return x.id===id;})[0];if(!e)return;
+  var who=e.person_id===S.me.id?'You go':person(e.person_id).name+' goes';
+  if(!confirm(who+' back on the clock on '+jobById(e.job_id)+' from '+tm(e.start_at)+', still going. The '+tm(e.end_at)+' clock-out is removed.'))return;
+  act('reopen_entry',{p_token:TOKEN,p_id:id},function(){closeSheet();toast('Back on the clock');});}
 function saveEntry(id){var d=$('ed').value,s=localIso(d,$('es').value),en=$('ee').value?localIso(d,$('ee').value):'';if(en&&en<=s)en=new Date(new Date(en).getTime()+864e5).toISOString();
   act('save_entry',{p_token:TOKEN,e:{id:id,person_id:$('ep').value,job_id:$('ej').value||null,start_at:s,end_at:en,note:$('en').value,billable:$('eb').checked}},function(){closeSheet();toast('Saved');});}
 function tReq(){
