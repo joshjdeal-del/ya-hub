@@ -248,6 +248,109 @@ function boot(){
 }
 document.addEventListener('visibilitychange',function(){if(!document.hidden&&TOKEN&&S)refresh(true).catch(function(){});});
 
+/* ===== Farms (CRM): customers and prospects, visits with GPS, follow-ups become tasks ===== */
+var CRM=null,CRM_AT=0,CRM_BUSY=false;
+var OUTC={talked:'Talked',flyer:'Left flyer',nobody:'Nobody home',other:'Other'};
+function crmOk(){var r=S&&S.me&&(S.me.role||'');return r==='admin'||r==='partner'||r==='employee';}
+function loadCrm(quiet){if(CRM_BUSY)return Promise.resolve();CRM_BUSY=true;
+  return rpc('crm_state',{p_token:TOKEN},quiet).then(function(d){CRM=d;CRM_AT=Date.now();CRM_BUSY=false;if(TAB==='farms'&&!sheetUp())render();})
+    .catch(function(e){CRM_BUSY=false;if(e.message!=='Signed out'&&!quiet)alert(e.message);});}
+function farm(id){return (CRM&&CRM.farms||[]).filter(function(f){return f.id===id;})[0]||null;}
+function farmVisits(id){return (CRM.visits||[]).filter(function(v){return v.farm_id===id;});}
+function openFollow(v){return v.follow_up&&v.task_id&&!v.task_done;}
+function vWhen(v){return dlbl(ymd(v.at))+(v.at_known===false?'':' '+tm(v.at));}
+function fDist(f){var n=SUB.near;return (n&&f.lat!=null)?distM(n.lat,n.lng,f.lat,f.lng):null;}
+function miles(m){return m<16093?(m/1609.34).toFixed(1)+' mi':Math.round(m/1609.34)+' mi';}
+function vFarms(){
+  if(!CRM||Date.now()-CRM_AT>60000)loadCrm(!!CRM);
+  if(!CRM)return '<div class="card"><div class="mut">Loading farms…</div></div>';
+  var f=SUB.ff||'all',routes=[];CRM.farms.forEach(function(x){if(x.route&&routes.indexOf(x.route)<0)routes.push(x.route);});
+  var nf=CRM.farms.filter(function(x){return x.active;}),fu=CRM.visits.filter(openFollow);
+  var tabs=[['all','All ('+nf.length+')'],['prospect','Prospects'],['customer','Customers'],['new','Not visited'],['follow','Follow-ups'+(fu.length?' ('+fu.length+')':'')],['archived','Archived']];
+  return '<div class="tabs">'+tabs.map(function(t){return '<button class="'+(f===t[0]?'on':'')+'" onclick="SUB.ff=\''+t[0]+'\';render()">'+t[1]+'</button>';}).join('')+'</div>'+
+    '<div class="row" style="margin-bottom:8px"><input class="f" id="fq" placeholder="Search name, town, note…" value="'+esc(SUB.fq||'')+'" oninput="SUB.fq=this.value;$(\'farmList\').innerHTML=farmRows()" style="margin:0">'+
+      '<button class="s" style="white-space:nowrap" onclick="nearMe()">'+(SUB.near?'✓ Nearest':'Nearest')+'</button></div>'+
+    (routes.length?'<select onchange="SUB.fr=this.value;render()" style="margin:0 0 10px"><option value="">All routes</option>'+routes.map(function(r){return '<option'+(SUB.fr===r?' selected':'')+'>'+esc(r)+'</option>';}).join('')+'</select>':'')+
+    '<button class="b" style="margin:0 0 12px" onclick="farmForm(\'\')">+ Add farm</button>'+
+    '<div class="card"><div class="list" id="farmList">'+farmRows()+'</div></div>';
+}
+function farmRows(){
+  var f=SUB.ff||'all',q=(SUB.fq||'').trim().toLowerCase();
+  var last={},fol={};CRM.visits.forEach(function(v){if(!last[v.farm_id])last[v.farm_id]=v;if(openFollow(v)&&(!fol[v.farm_id]||v.follow_up<fol[v.farm_id]))fol[v.farm_id]=v.follow_up;});
+  var es=CRM.farms.filter(function(x){
+    if(f==='archived'?x.active:!x.active)return false;
+    if(f==='prospect'&&x.status!=='prospect')return false;if(f==='customer'&&x.status!=='customer')return false;
+    if(f==='new'&&last[x.id])return false;if(f==='follow'&&!fol[x.id])return false;
+    if(SUB.fr&&x.route!==SUB.fr)return false;
+    if(q){var vs=CRM.visits.filter(function(v){return v.farm_id===x.id;}).map(function(v){return (v.note||'')+' '+(v.talked_to||'');}).join(' ');
+      if((x.name+' '+(x.town||'')+' '+(x.contact||'')+' '+(x.address||'')+' '+(x.notes||'')+' '+(x.xero_note||'')+' '+vs).toLowerCase().indexOf(q)<0)return false;}
+    return true;});
+  if(SUB.near)es.sort(function(a,b){var da=fDist(a),db=fDist(b);return (da==null?1e12:da)-(db==null?1e12:db);});
+  else if(f==='follow')es.sort(function(a,b){return fol[a.id]<fol[b.id]?-1:1;});
+  if(!es.length)return '<div class="mut">Nothing here</div>';
+  return es.map(function(x){var v=last[x.id],d=fDist(x),due=fol[x.id];
+    return '<div class="tap" onclick="farmView(\''+x.id+'\')"><div class="row"><div class="f"><b>'+esc(x.name)+'</b> '+(x.status==='customer'?'<span class="pill">customer</span>':'<span class="pill blue">prospect</span>')+
+      (due?' <span class="pill '+(due<=today()?'red':'amb')+'">follow up '+dlbl(due)+'</span>':'')+'</div>'+
+      '<div class="n mut sm">'+(d!=null?miles(d):(x.stop_no?'#'+x.stop_no:''))+'</div></div>'+
+      '<div class="mut sm">'+esc(x.town||'')+(x.town?' · ':'')+(v?'Last visit '+vWhen(v)+', '+esc(person(v.person_id).name)+' ('+OUTC[v.outcome].toLowerCase()+')':'Not visited yet')+'</div></div>';}).join('');
+}
+function nearMe(){if(SUB.near){SUB.near=null;render();return;}toast('Getting your location…');
+  where().then(function(l){if(l.lat==null)return alert('Location is off for this app, so it can\'t sort by distance.');SUB.near={lat:l.lat,lng:l.lng};render();});}
+function farmView(id){var x=farm(id);if(!x)return;var vs=farmVisits(id),cu=x.customer_id?(CRM.customers.filter(function(c){return c.id===x.customer_id;})[0]||{}).name:'';
+  var ll=x.lat!=null?x.lat+','+x.lng:'',dir=ll?'https://www.google.com/maps/dir/?api=1&destination='+ll:(x.address?'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(x.address):'');
+  var det=[['Contact',esc(x.contact||'')],['Phone',x.phone?'<a href="tel:'+esc(x.phone)+'">'+esc(x.phone)+'</a>':''],['Email',x.email?'<a href="mailto:'+esc(x.email)+'">'+esc(x.email)+'</a>':''],
+    ['Yard',esc(x.address||'')],['Mailing',esc(x.mailing||'')],['Where',esc(x.area||'')],['Pin',ll?'<a target="_blank" href="https://maps.google.com/?q='+ll+'">'+ll+'</a>':''],
+    ['YA Hub customer',esc(cu||'')],['Xero',esc(x.xero_note||'')],['Route',x.route?esc(x.route)+(x.stop_no?' · stop '+x.stop_no:''):''],['Notes',esc(x.notes||'')]].filter(function(r){return r[1];});
+  sheet('<h3>'+esc(x.name)+'</h3><div>'+(x.status==='customer'?'<span class="pill">customer</span>':'<span class="pill blue">prospect</span>')+(x.active?'':' <span class="pill gray">archived</span>')+'</div>'+
+    '<button class="b" onclick="visitForm(\''+id+'\')">Log a visit here</button>'+
+    '<div class="grid2">'+(dir?'<a class="b alt" style="text-align:center;text-decoration:none" target="_blank" href="'+dir+'">Directions</a>':'<span></span>')+'<button class="b alt" onclick="farmForm(\''+id+'\')">Edit farm</button></div>'+
+    (det.length?'<table style="margin-top:12px">'+det.map(function(r){return '<tr><th style="width:30%">'+r[0]+'</th><td style="white-space:pre-wrap">'+r[1]+'</td></tr>';}).join('')+'</table>':'')+
+    '<h2 style="margin-top:16px">Visits ('+vs.length+')</h2>'+(vs.length?'<div class="list">'+vs.map(function(v){return visitRow(v,x);}).join('')+'</div>':'<div class="mut">No visits yet</div>'));
+}
+function visitRow(v,x){var gps='';
+  if(v.lat!=null){if(x.lat!=null){var d=distM(x.lat,x.lng,v.lat,v.lng);gps='<a class="pill '+(d<=500?'':'amb')+'" target="_blank" href="https://maps.google.com/?q='+v.lat+','+v.lng+'">'+(d<=500?'at the farm':miles(d)+' from the pin')+'</a>';}else gps=locTag(v.lat,v.lng,v.acc);}
+  else if(v.at_known===false)gps='<span class="pill gray">from his sheet, no GPS</span>';else gps='<span class="pill gray">no location</span>';
+  var mine=v.person_id===S.me.id||mgr();
+  return '<div><div class="row"><div class="f"><b>'+vWhen(v)+'</b> · '+esc(person(v.person_id).name)+' <span class="pill '+(v.outcome==='talked'?'':'gray')+'">'+OUTC[v.outcome]+'</span></div>'+
+    (mine?'<button class="s" onclick="delVisit(\''+v.id+'\',\''+x.id+'\')">Remove</button>':'')+'</div>'+
+    (v.talked_to?'<div class="sm">Talked to '+esc(v.talked_to)+'</div>':'')+(v.note?'<div class="sm" style="white-space:pre-wrap">'+esc(v.note)+'</div>':'')+
+    (v.follow_up?'<div class="sm">Follow up '+dlbl(v.follow_up)+' '+(v.task_done?'<span class="pill">done</span>':v.task_id?'<span class="pill amb">open task</span>':'')+'</div>':'')+
+    '<div class="sm" style="margin-top:3px">'+gps+'</div></div>';}
+function visitForm(id){var x=farm(id);if(!x)return;SUB.vo='talked';
+  sheet('<h3>Visit: '+esc(x.name)+'</h3><div class="mut sm">Your location and the time are saved with the visit.</div>'+
+    '<label>How did it go?</label><div class="tabs" id="vo" style="margin-top:6px">'+Object.keys(OUTC).map(function(k){return '<button type="button" class="'+(k==='talked'?'on':'')+'" onclick="SUB.vo=\''+k+'\';var b=$(\'vo\').children;for(var i=0;i<b.length;i++)b[i].className=\'\';this.className=\'on\'">'+OUTC[k]+'</button>';}).join('')+'</div>'+
+    '<label>Talked to</label><input id="vt" placeholder="Name or who it was">'+
+    '<label>Notes</label><textarea id="vn" placeholder="What they run, what they need, what you left"></textarea>'+
+    '<label>Follow up on (optional, makes a task for you)</label><input type="date" id="vf" min="'+today()+'">'+
+    '<button class="b" onclick="saveVisit(\''+id+'\')">Save visit</button><button class="b ghost" onclick="farmView(\''+id+'\')">Cancel</button>');}
+function saveVisit(id){var o=SUB.vo||'talked',t=$('vt').value,n=$('vn').value,fu=$('vf').value;toast('Getting your location…');
+  where().then(function(l){return rpc('crm_log_visit',{p_token:TOKEN,v:{farm_id:id,outcome:o,talked_to:t,note:n,follow_up:fu,lat:l.lat,lng:l.lng,acc:l.acc}});})
+    .then(function(){CRM_AT=0;return loadCrm(true);}).then(function(){toast(fu?'Visit saved, follow-up task added':'Visit saved');farmView(id);if(fu)refresh(true);})
+    .catch(function(e){if(e.message!=='Signed out')alert(e.message);});}
+function delVisit(vid,fid){if(!confirm('Remove this visit?'+' Its follow-up task goes too if it isn\'t done.'))return;
+  rpc('crm_delete_visit',{p_token:TOKEN,p_id:vid}).then(function(){return loadCrm(true);}).then(function(){farmView(fid);refresh(true);}).catch(function(e){if(e.message!=='Signed out')alert(e.message);});}
+function farmForm(id){var x=id?farm(id):{name:'',status:'prospect',active:true};if(!x)return;
+  var inp=function(k,l,ph){return '<label>'+l+'</label><input id="ff_'+k+'" value="'+esc(x[k]==null?'':x[k])+'"'+(ph?' placeholder="'+ph+'"':'')+'>';};
+  sheet('<h3>'+(id?'Edit farm':'Add farm')+'</h3>'+inp('name','Farm or owner name')+
+    '<div class="grid2"><div><label>Status</label><select id="ff_status"><option value="prospect"'+(x.status==='prospect'?' selected':'')+'>Prospect</option><option value="customer"'+(x.status==='customer'?' selected':'')+'>Customer</option></select></div>'+
+    '<div><label>YA Hub customer</label><select id="ff_customer_id"><option value="">None</option>'+CRM.customers.map(function(c){return '<option value="'+c.id+'"'+(c.id===x.customer_id?' selected':'')+'>'+esc(c.name)+'</option>';}).join('')+'</select></div></div>'+
+    inp('contact','Who to talk to')+'<div class="grid2"><div>'+inp('phone','Phone')+'</div><div>'+inp('email','Email')+'</div></div>'+
+    inp('address','Yard address')+'<div class="grid2"><div>'+inp('town','Town')+'</div><div>'+inp('stop_no','Stop #')+'</div></div>'+
+    inp('area','Where / directions')+
+    '<label>Pin (lat, lng)</label><div class="row"><input class="f" id="ff_ll" value="'+(x.lat!=null?x.lat+', '+x.lng:'')+'" placeholder="46.2503, -96.8413"><button class="s" type="button" onclick="pinHere()">Use my spot</button></div>'+
+    inp('route','Route','e.g. Dec 2026 Richland Co route')+'<label>Notes</label><textarea id="ff_notes">'+esc(x.notes||'')+'</textarea>'+
+    (id?'<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ff_active" style="width:auto;margin:0" '+(x.active?'checked':'')+'> Active (unchecked = archived; visits are kept)</label>':'')+
+    '<button class="b" onclick="saveFarm(\''+(id||'')+'\')">Save</button><button class="b ghost" onclick="'+(id?'farmView(\''+id+'\')':'closeSheet()')+'">Cancel</button>');}
+function pinHere(){toast('Getting your location…');where().then(function(l){if(l.lat==null)return alert('Location is off for this app.');$('ff_ll').value=l.lat.toFixed(6)+', '+l.lng.toFixed(6);});}
+function saveFarm(id){var g=function(k){return $('ff_'+k)?$('ff_'+k).value:'';},ll=g('ll').split(','),lat='',lng='';
+  if(g('ll').trim()){lat=parseFloat(ll[0]);lng=parseFloat(ll[1]);if(!(Math.abs(lat)<=90&&Math.abs(lng)<=180))return alert('Pin should look like 46.2503, -96.8413');}
+  if(g('stop_no')&&!/^\d+$/.test(g('stop_no').trim()))return alert('Stop # should be a number');
+  var f={id:id,name:g('name'),status:g('status'),customer_id:g('customer_id'),contact:g('contact'),phone:g('phone'),email:g('email'),address:g('address'),town:g('town'),
+    stop_no:g('stop_no').trim(),area:g('area'),lat:lat===''?'':String(lat),lng:lng===''?'':String(lng),route:g('route'),notes:g('notes')};
+  var old=id?farm(id):null;if(old){f.mailing=old.mailing||'';}
+  if($('ff_active'))f.active=$('ff_active').checked;
+  rpc('crm_save_farm',{p_token:TOKEN,f:f}).then(function(r){return loadCrm(true).then(function(){toast('Saved');farmView(r.id);});}).catch(function(e){if(e.message!=='Signed out')alert(e.message);});}
+
 /* ===== shell ===== */
 var ICON={
  clock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
@@ -255,6 +358,7 @@ var ICON={
  jobs:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>',
  msgs:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H8l-4 4z"/></svg>',
  team:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5"/><circle cx="17" cy="9" r="2.5"/><path d="M15 15c3 0 6 1.5 6 4"/></svg>',
+ farms:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21V10l9-6 9 6v11"/><path d="M9 21v-6h6v6"/><path d="M3 21h18"/></svg>',
  me:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-6"/></svg>'
 };
 function unreadCount(){var n=0;threads().forEach(function(t){n+=t.unread;});return n;}
@@ -262,15 +366,15 @@ function render(){
   if(!S)return;
   var real=S.me.real||S.me.role,canView=real==='admin'||real==='partner';
   $('who').innerHTML=esc(S.me.name)+(canView&&!S.me.viewing?' <button onclick="setView(\'employee\')">Employee view</button>':'')+' <button onclick="signOut()">Sign out</button>';
-  if(TAB==='team'&&!mgr())TAB='clock';if(TAB==='me'&&mgr())TAB='team';
+  if(TAB==='team'&&!mgr())TAB='clock';if(TAB==='farms'&&!crmOk())TAB='clock';if(TAB==='me'&&mgr())TAB='team';
   if(!mgr()&&(SUB.jf==='quotes'||SUB.jf==='bill'))SUB.jf='open';
-  var tabs=[['clock','Clock'],['tasks','Tasks'],['jobs','Jobs'],['msgs','Messages']];
+  var tabs=[['clock','Clock'],['tasks','Tasks'],['jobs','Jobs']];if(crmOk())tabs.push(['farms','Farms']);tabs.push(['msgs','Messages']);
   tabs.push(mgr()?['team','Team']:['me','My hours']);
   var un=unreadCount(),pend=mgr()?S.requests.filter(function(r){return r.status==='pending';}).length:0;
   $('nav').className='';var tdue=tDue().length;
   $('nav').innerHTML=tabs.map(function(t){var dot=(t[0]==='tasks'&&tdue)?'<span class="dot">'+tdue+'</span>':(t[0]==='msgs'&&un)?'<span class="dot">'+un+'</span>':(t[0]==='team'&&pend)?'<span class="dot">'+pend+'</span>':'';
     return '<button class="'+(TAB===t[0]?'on':'')+'" onclick="go(\''+t[0]+'\')">'+ICON[t[0]]+t[1]+dot+'</button>';}).join('');
-  var f={clock:vClock,tasks:vTasks,jobs:vJobs,msgs:vMsgs,team:vTeam,me:vMe}[TAB]||vClock;
+  var f={clock:vClock,tasks:vTasks,jobs:vJobs,farms:vFarms,msgs:vMsgs,team:vTeam,me:vMe}[TAB]||vClock;
   var keep={};['mb','in','rn','ck'].forEach(function(k){var el=$(k);if(el)keep[k]=el.value;});var foc=document.activeElement&&document.activeElement.id;
   var lockCard=S.login_locked?'<div class="card" style="border-color:var(--red);background:#fdecec"><b style="color:var(--red)">Sign-in is locked</b><div class="sm" style="margin:4px 0 8px">3 wrong codes were entered ('+dlbl(ymd(S.login_locked))+' '+tm(S.login_locked)+'). Nobody can sign in until an owner unlocks it. People who are already signed in are not affected.</div><button class="b" style="margin:0" onclick="unlockLogin()">Unlock sign-in</button></div>':'';
   var payB=payCard(true);$('app').innerHTML=lockCard+payB+(S.me.viewing?'<div class="card" style="border-color:var(--amb);background:var(--amb2)"><b>Employee view</b><div class="sm">This is what an employee sees: no prices, no billing, no other people\'s hours.</div><button class="b alt" style="margin-top:8px" onclick="setView(\'\')">Back to owner view</button></div>':'')+(TAB==='clock'?taskBanner():'')+f();if(TAB==='jobs'&&SUB.jf==='bill')collapse($('app'),'bill',(S.me.viewing?2:1)+(S.login_locked?1:0)+(payB?1:0));
