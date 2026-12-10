@@ -267,7 +267,9 @@ function vFarms(){
   var f=SUB.ff||'all',routes=[];CRM.farms.forEach(function(x){if(x.route&&routes.indexOf(x.route)<0)routes.push(x.route);});
   var nf=CRM.farms.filter(function(x){return x.active;}),fu=CRM.visits.filter(openFollow);
   var tabs=[['all','All ('+nf.length+')'],['prospect','Prospects'],['customer','Customers'],['new','Not visited'],['follow','Follow-ups'+(fu.length?' ('+fu.length+')':'')],['archived','Archived']];
-  return '<div class="tabs">'+tabs.map(function(t){return '<button class="'+(f===t[0]?'on':'')+'" onclick="SUB.ff=\''+t[0]+'\';render()">'+t[1]+'</button>';}).join('')+'</div>'+
+  var mdN=CRM.farms.filter(function(x){return x.route===MDFC_EV;}).length;
+  return '<button class="b" style="margin:0 0 12px;background:var(--amb)" onclick="mdfcForm()">MDFC meeting: add a person'+(mdN?' ('+mdN+' so far)':'')+'</button>'+
+    '<div class="tabs">'+tabs.map(function(t){return '<button class="'+(f===t[0]?'on':'')+'" onclick="SUB.ff=\''+t[0]+'\';render()">'+t[1]+'</button>';}).join('')+'</div>'+
     '<div class="row" style="margin-bottom:8px"><input class="f" id="fq" placeholder="Search name, town, note…" value="'+esc(SUB.fq||'')+'" oninput="SUB.fq=this.value;$(\'farmList\').innerHTML=farmRows()" style="margin:0">'+
       '<button class="s" style="white-space:nowrap" onclick="nearMe()">'+(SUB.near?'✓ Nearest':'Nearest')+'</button></div>'+
     (routes.length?'<select onchange="SUB.fr=this.value;render()" style="margin:0 0 10px"><option value="">All routes and events</option>'+routes.map(function(r){return '<option'+(SUB.fr===r?' selected':'')+'>'+esc(r)+'</option>';}).join('')+'</select>':'')+
@@ -351,13 +353,21 @@ function metForm(){var ev=SUB.metEv||(load('yaMetEv')||'MDFC annual meeting Dec 
     '<label>Follow up on (optional, makes a task for you)</label><input type="date" id="mt_fu" min="'+today()+'">'+
     '<button class="b" onclick="saveMet(false)">Save</button><button class="b alt" onclick="saveMet(true)">Save and add another</button>');
   setTimeout(function(){try{$('mt_n').focus();}catch(e){}},50);}
-function saveMet(again){var n=$('mt_n').value.trim(),fm=$('mt_f').value.trim(),ph=$('mt_p').value.trim(),note=$('mt_note').value,ev=$('mt_ev').value.trim(),fu=$('mt_fu').value;
-  if(!n)return alert('Type their name');SUB.metEv=ev;try{localStorage.setItem('yaMetEv',ev);}catch(e){}
+var MDFC_EV='MDFC annual meeting Dec 2026';
+function mdfcForm(){var n=CRM.farms.filter(function(x){return x.route===MDFC_EV;}).length;
+  sheet('<h3>MDFC annual meeting</h3><div class="mut sm">'+(n?n+' people added so far. ':'')+'Name and a quick note. Everything else can wait.</div>'+
+    '<label>Name</label><input id="mt_n" placeholder="Who you talked to" autocapitalize="words">'+
+    '<label>Farm or town (optional)</label><input id="mt_f" placeholder="e.g. Hoffert Farms, Wyndmere">'+
+    '<label>Notes</label><textarea id="mt_note" placeholder="What they run, what they asked about"></textarea>'+
+    '<button class="b" onclick="saveMet(true,true)">Save, next person</button><button class="b ghost" onclick="closeSheet();SUB.fr=MDFC_EV;render()">Done</button>');
+  setTimeout(function(){try{$('mt_n').focus();}catch(e){}},50);}
+function saveMet(again,mdfc){var gv=function(k){return $(k)?$(k).value:'';};var n=gv('mt_n').trim(),fm=gv('mt_f').trim(),ph=gv('mt_p').trim(),note=gv('mt_note'),ev=mdfc?MDFC_EV:gv('mt_ev').trim(),fu=gv('mt_fu');
+  if(!n)return alert('Type their name');if(!mdfc){SUB.metEv=ev;try{localStorage.setItem('yaMetEv',ev);}catch(e){}}
   var town='',name=n;if(fm){var c=fm.split(',');name=c[0].trim()||n;if(c.length>1)town=c.slice(1).join(',').trim();}
   toast('Saving…');
   where().then(function(l){return rpc('crm_save_farm',{p_token:TOKEN,f:{name:name,status:'prospect',contact:n,phone:ph,town:town,route:ev}}).then(function(r){
     return rpc('crm_log_visit',{p_token:TOKEN,v:{farm_id:r.id,outcome:'talked',talked_to:n,note:note,follow_up:fu,lat:l.lat,lng:l.lng,acc:l.acc}});});})
-    .then(function(){CRM_AT=0;return loadCrm(true);}).then(function(){toast('Saved '+n);if(fu)refresh(true);if(again)metForm();else{closeSheet();SUB.fr=ev;render();}})
+    .then(function(){CRM_AT=0;return loadCrm(true);}).then(function(){toast('Saved '+n);if(fu)refresh(true);if(again)(mdfc?mdfcForm:metForm)();else{closeSheet();SUB.fr=ev;render();}})
     .catch(function(e){if(e.message!=='Signed out')alert(e.message);});}
 function pinHere(){toast('Getting your location…');where().then(function(l){if(l.lat==null)return alert('Location is off for this app.');$('ff_ll').value=l.lat.toFixed(6)+', '+l.lng.toFixed(6);});}
 function saveFarm(id){var g=function(k){return $('ff_'+k)?$('ff_'+k).value:'';},ll=g('ll').split(','),lat='',lng='';
