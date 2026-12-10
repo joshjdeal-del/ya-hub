@@ -368,7 +368,7 @@ function render(){
   $('who').innerHTML=esc(S.me.name)+(canView&&!S.me.viewing?' <button onclick="setView(\'employee\')">Employee view</button>':'')+' <button onclick="signOut()">Sign out</button>';
   if(TAB==='team'&&!mgr())TAB='clock';if(TAB==='farms'&&!crmOk())TAB='clock';if(TAB==='me'&&mgr())TAB='team';
   if(!mgr()&&(SUB.jf==='quotes'||SUB.jf==='bill'))SUB.jf='open';
-  var tabs=[['clock','Clock'],['tasks','Tasks'],['jobs','Jobs']];if(crmOk())tabs.push(['farms','Farms']);tabs.push(['msgs','Messages']);
+  var tabs=[['clock','Clock'],['tasks','Tasks'],['jobs','Jobs']];if(crmOk())tabs.push(['farms','CRM']);tabs.push(['msgs','Messages']);
   tabs.push(mgr()?['team','Team']:['me','My hours']);
   var un=unreadCount(),pend=mgr()?S.requests.filter(function(r){return r.status==='pending';}).length:0;
   $('nav').className='';var tdue=tDue().length;
