@@ -403,7 +403,7 @@ function render(){
   $('nav').innerHTML=tabs.map(function(t){var dot=(t[0]==='tasks'&&tdue)?'<span class="dot">'+tdue+'</span>':(t[0]==='msgs'&&un)?'<span class="dot">'+un+'</span>':(t[0]==='team'&&pend)?'<span class="dot">'+pend+'</span>':'';
     return '<button class="'+(TAB===t[0]?'on':'')+'" onclick="go(\''+t[0]+'\')">'+ICON[t[0]]+t[1]+dot+'</button>';}).join('');
   var f={clock:vClock,tasks:vTasks,jobs:vJobs,farms:vFarms,msgs:vMsgs,team:vTeam,me:vMe}[TAB]||vClock;
-  var keep={};['mb','in','rn','ck'].forEach(function(k){var el=$(k);if(el)keep[k]=el.value;});var foc=document.activeElement&&document.activeElement.id;
+  var keep={},rid=(running()||{}).id||'';['mb','in','rn','ck'].forEach(function(k){var el=$(k);if(el&&!(k==='rn'&&render.rid!==rid))keep[k]=el.value;});render.rid=rid;var foc=document.activeElement&&document.activeElement.id;
   var lockCard=S.login_locked?'<div class="card" style="border-color:var(--red);background:#fdecec"><b style="color:var(--red)">Sign-in is locked</b><div class="sm" style="margin:4px 0 8px">3 wrong codes were entered ('+dlbl(ymd(S.login_locked))+' '+tm(S.login_locked)+'). Nobody can sign in until an owner unlocks it. People who are already signed in are not affected.</div><button class="b" style="margin:0" onclick="unlockLogin()">Unlock sign-in</button></div>':'';
   var payB=payCard(true);$('app').innerHTML=lockCard+payB+(S.me.viewing?'<div class="card" style="border-color:var(--amb);background:var(--amb2)"><b>Employee view</b><div class="sm">This is what an employee sees: no prices, no billing, no other people\'s hours.</div><button class="b alt" style="margin-top:8px" onclick="setView(\'\')">Back to owner view</button></div>':'')+(TAB==='clock'?taskBanner():'')+f();if(TAB==='jobs'&&SUB.jf==='bill')collapse($('app'),'bill',(S.me.viewing?2:1)+(S.login_locked?1:0)+(payB?1:0));
   Object.keys(keep).forEach(function(k){var el=$(k);if(el&&keep[k]&&!(k==='rn'&&!keep[k]))el.value=keep[k];});
@@ -531,7 +531,7 @@ function myRequests(){
 function doIn(){var j=$('ip').value;if(!j)return alert('Pick a job');var n=$('in').value;$('in').value='';busy(true);
   where().then(function(l){return act('clock_in',{p_token:TOKEN,p_job:j,p_note:n,p_lat:l.lat,p_lng:l.lng,p_acc:l.acc},function(){SUB.pickJob=null;toast(l.lat==null?'Clocked in (no location)':'Clocked in');});});}
 function doSwitch(){var j=$('sp').value;if(!j)return alert('Pick a job');busy(true);
-  where().then(function(l){return act('switch_job',{p_token:TOKEN,p_job:j,p_note:'',p_lat:l.lat,p_lng:l.lng,p_acc:l.acc},function(){toast('Switched');});});}
+  clearNote().then(where).then(function(l){return act('switch_job',{p_token:TOKEN,p_job:j,p_note:'',p_lat:l.lat,p_lng:l.lng,p_acc:l.acc},function(){toast('Switched');});});}
 function doOut(){if(!confirm('Clock out now?'))return;var n=$('rn').value;$('rn').value='';busy(true);
   var rid=(running()||{}).id;
   where().then(function(l){return act('clock_out',{p_token:TOKEN,p_note:n,p_lat:l.lat,p_lng:l.lng,p_acc:l.acc},function(){toast('Clocked out');var e=S.entries.filter(function(x){return x.id===rid;})[0];if(e&&e.end_at&&hrs(e.start_at,e.end_at)*60>=2)splitForm(rid,true);});});}
@@ -544,10 +544,12 @@ function startForm(){var r=running();if(!r)return;var m=mgr();
 function doStart(){var d=$('ssd').value,t=$('sst').value;if(!d||!t)return alert('Pick the date and time you started');var s=localIso(d,t);
   if(new Date(s).getTime()>Date.now()+6e4)return alert('That start is in the future');
   act('set_start',{p_token:TOKEN,p_start:s,p_note:$('ssn')?$('ssn').value:''},function(){closeSheet();toast(mgr()?'Start time changed':'Sent for approval');});}
-function saveNote(){var r=running();var v=$('rn').value;if(r&&v!==(r.note||'')){r.note=v;rpc('set_running_note',{p_token:TOKEN,p_note:v},true).catch(function(){});}}
+var NOTEP=Promise.resolve();
+function saveNote(){var r=running(),el=$('rn');if(!el)return NOTEP;var v=el.value;if(r&&v!==(r.note||'')){r.note=v;NOTEP=rpc('set_running_note',{p_token:TOKEN,p_note:v},true).catch(function(){});}return NOTEP;}
+function clearNote(){saveNote();var el=$('rn');if(el)el.value='';return NOTEP;}
 function startOn(jobId){SUB.pickJob=jobId;var r=running();
   if(r){if(!confirm('Switch your clock to '+jobById(jobId)+'?'))return;busy(true);
-    where().then(function(l){return act('switch_job',{p_token:TOKEN,p_job:jobId,p_note:'',p_lat:l.lat,p_lng:l.lng,p_acc:l.acc},function(){closeSheet();toast('Switched');go('clock');});});}
+    clearNote().then(where).then(function(l){return act('switch_job',{p_token:TOKEN,p_job:jobId,p_note:'',p_lat:l.lat,p_lng:l.lng,p_acc:l.acc},function(){closeSheet();toast('Switched');go('clock');});});}
   else{closeSheet();go('clock');}}
 function logForm(){
   var who=[S.me].concat(S.people.filter(function(p){return p.active&&p.in_time!==false&&p.id!==S.me.id&&(p.role==='partner'||p.role==='admin');}),S.people.filter(function(p){return p.active&&p.in_time!==false&&p.role==='helper';}));
