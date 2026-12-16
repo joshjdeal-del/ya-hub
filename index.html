@@ -226,7 +226,7 @@ function key(x){
   if(typed.length===4){var c=typed;typed='';
     rpc('login',{p_code:c}).then(function(r){if(!r.ok){if(r.email)AUTH.mode='email';padView(r.why);return;}TOKEN=r.token;store('yaToken',TOKEN);boot();}).catch(function(e){padView(e.message);});}
 }
-function signOut(silent){if(TOKEN&&!silent)rpc('logout',{p_token:TOKEN},true).catch(function(){});TOKEN='';S=null;CHECKS=null;PAUTH=null;AUTH.mode=null;store('yaToken',null);clearInterval(boot.t);padView(silent?'Signed out — enter your code':'');}
+function signOut(silent){if(TOKEN&&!silent)rpc('logout',{p_token:TOKEN},true).catch(function(){});TOKEN='';S=null;CHECKS=null;MILES=null;PAUTH=null;AUTH.mode=null;store('yaToken',null);clearInterval(boot.t);padView(silent?'Signed out — enter your code':'');}
 
 /* ===== data ===== */
 function range(){
@@ -973,18 +973,53 @@ function hoursCard(pid,showName){
 function vMe(){
   var per=PER||periodOf(today());
   var es=S.entries.filter(function(e){return e.person_id===S.me.id&&ymd(e.start_at)>=per.start&&ymd(e.start_at)<=per.end;}).slice().reverse();
-  return perBar()+hoursCard(S.me.id,false)+'<div class="card"><h2>Entries</h2>'+(es.length?'<div class="list">'+es.map(function(e){return '<div class="tap" onclick="entryTap(\''+e.id+'\')"><div class="row"><div class="f"><b>'+esc(jobById(e.job_id))+'</b></div><div class="n">'+(e.end_at?f2(hrs(e.start_at,e.end_at)):'running')+'</div></div><div class="mut sm">'+dlbl(ymd(e.start_at))+' · '+tm(e.start_at)+' – '+(e.end_at?tm(e.end_at):'now')+(e.note?' · '+esc(e.note):'')+'</div></div>';}).join('')+'</div>':'<div class="mut">None</div>')+'</div>';
+  return perBar()+hoursCard(S.me.id,false)+miCard(false)+'<div class="card"><h2>Entries</h2>'+(es.length?'<div class="list">'+es.map(function(e){return '<div class="tap" onclick="entryTap(\''+e.id+'\')"><div class="row"><div class="f"><b>'+esc(jobById(e.job_id))+'</b></div><div class="n">'+(e.end_at?f2(hrs(e.start_at,e.end_at)):'running')+'</div></div><div class="mut sm">'+dlbl(ymd(e.start_at))+' · '+tm(e.start_at)+' – '+(e.end_at?tm(e.end_at):'now')+(e.note?' · '+esc(e.note):'')+'</div></div>';}).join('')+'</div>':'<div class="mut">None</div>')+'</div>';
 }
 
 /* ===== TEAM (managers) ===== */
 function vTeam(){
   var f=SUB.mf||'now';
   var pend=S.requests.filter(function(r){return r.status==='pending';}).length;
-  var tabs=[['now','Now'],['feed','Feed'],['hours','Hours'],['entries','Entries'],['req','Requests'+(pend?' ('+pend+')':'')],['bill','Billing'],['list','Checklist']];
+  var tabs=[['now','Now'],['feed','Feed'],['hours','Hours'],['entries','Entries'],['req','Requests'+(pend?' ('+pend+')':'')],['bill','Billing'],['miles','Mileage'],['list','Checklist']];
   if(admin())tabs.push(['ppl','People']);
   return '<div class="tabs">'+tabs.map(function(t){return '<button class="'+(f===t[0]?'on':'')+'" onclick="SUB.mf=\''+t[0]+'\';render()">'+t[1]+'</button>';}).join('')+'</div>'+
-    ({now:tNow,feed:tFeed,hours:tHours,entries:tEntries,req:tReq,bill:tBill,list:tList,ppl:tPeople}[f]||tNow)();
+    ({now:tNow,feed:tFeed,hours:tHours,entries:tEntries,req:tReq,bill:tBill,miles:tMiles,list:tList,ppl:tPeople}[f]||tNow)();
 }
+/* ===== mileage (personal vehicle) ===== */
+var MILES=null,MI_AT=0,MI_BUSY=false;
+function miLoad(force){if(MI_BUSY||!TOKEN)return;if(!force&&MILES!==null&&Date.now()-MI_AT<60000)return;MI_BUSY=true;
+  rpc('mileage_list',{p_token:TOKEN,p_from:null,p_to:null},true).then(function(r){MI_BUSY=false;MILES=r||[];MI_AT=Date.now();render();})
+  .catch(function(e){MI_BUSY=false;MI_AT=Date.now();if(MILES===null)MILES=[];if(e.message!=='Signed out')alert(e.message);});}
+function miFmt(n){return (+n||0).toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1});}
+function miSum(l){return l.reduce(function(a,x){return a+(+x.miles||0);},0);}
+function miMonth(k){var p=k.split('-');return new Date(Date.UTC(+p[0],+p[1]-1,15)).toLocaleDateString('en-US',{month:'long',year:'numeric',timeZone:'UTC'});}
+function miRow(x,showName){return '<div class="tap" onclick="miForm(\''+x.id+'\')"><div class="row"><div class="f"><b>'+dlbl(x.trip_date)+'</b>'+(showName?' · '+esc(x.name):'')+'</div><div class="n">'+miFmt(x.miles)+' mi</div></div><div class="mut sm" style="white-space:pre-wrap;word-break:break-word">'+esc(x.purpose)+(x.edited_at?' · changed '+ago(x.edited_at):'')+'</div></div>';}
+function miList(list,showName){if(!list.length)return '<div class="mut">No trips yet</div>';var out='',cur='',sums={};
+  list.forEach(function(x){var k=x.trip_date.slice(0,7);sums[k]=(sums[k]||0)+(+x.miles||0);});
+  list.forEach(function(x){var k=x.trip_date.slice(0,7);if(k!==cur){cur=k;out+='<div class="row" style="margin-top:10px;border-bottom:1px solid var(--line,#ddd)"><div class="f"><b>'+miMonth(k)+'</b></div><div class="n"><b>'+miFmt(sums[k])+' mi</b></div></div>';}out+=miRow(x,showName);});
+  return '<div class="list">'+out+'</div>';}
+function miCard(showAll){miLoad();var yr=today().slice(0,4),all=MILES||[],mine=showAll?all:all.filter(function(x){return x.person_id===S.me.id;});
+  var ytd=miSum(mine.filter(function(x){return x.trip_date.slice(0,4)===yr;}));
+  return '<div class="card"><h2>Mileage <span>personal vehicle</span></h2><div class="mut sm" style="margin-bottom:8px">'+(showAll?'Trips logged in personal vehicles for Yield Advantage work. Tap a trip to fix or delete it.':'Log each trip in your own vehicle for Yield Advantage work: the date, miles and what it was for. Only you and the owners see this.')+'</div>'+
+    '<button class="b" onclick="miForm(\'\')">+ Add trip</button>'+
+    (MILES===null?'<div class="mut" style="margin-top:10px">Loading…</div>':'<div class="row" style="margin-top:10px"><div class="f"><b>'+yr+' total</b></div><div class="n"><b>'+miFmt(ytd)+' mi</b></div></div>'+miList(mine,showAll))+'</div>';}
+function tMiles(){miLoad();var all=MILES||[],yr=today().slice(0,4),by={};
+  all.filter(function(x){return x.trip_date.slice(0,4)===yr;}).forEach(function(x){by[x.name]=(by[x.name]||0)+(+x.miles||0);});
+  var names=Object.keys(by).sort();
+  return (names.length?'<div class="card"><h2>'+yr+' miles by person</h2>'+names.map(function(n){return '<div class="row"><div class="f">'+esc(n)+'</div><div class="n">'+miFmt(by[n])+' mi</div></div>';}).join('')+'</div>':'')+miCard(true);}
+function miForm(id){var x=id?(MILES||[]).filter(function(m){return m.id===id;})[0]:null;if(id&&!x)return;
+  sheet('<h2>'+(x?'Trip':'Add a trip')+'</h2>'+(x&&x.person_id!==S.me.id?'<div class="mut sm">'+esc(x.name)+'\'s trip</div>':'')+
+    '<div class="grid2"><div><label>Date</label><input type="date" id="mid" value="'+(x?x.trip_date:today())+'" max="'+today()+'"></div><div><label>Miles</label><input type="number" id="mim" inputmode="decimal" min="0.1" max="2000" step="0.1" value="'+(x?esc(String(x.miles)):'')+'" placeholder="0"></div></div>'+
+    '<label>What it was for</label><textarea id="mip" placeholder="Where you went and why (customer visit, parts pickup…)">'+(x?esc(x.purpose):'')+'</textarea>'+
+    '<button class="b" onclick="miSave(\''+(id||'')+'\')">Save</button>'+(x?'<button class="b red" onclick="miDel(\''+id+'\')">Delete trip</button>':'')+
+    (x?'<div class="mut sm" style="margin-top:8px">Added '+ago(x.created_at)+(x.created_by&&x.created_by!==x.person_id?' by '+esc(person(x.created_by).name):'')+(x.edited_at?' · changed '+ago(x.edited_at)+(x.edited_by?' by '+esc(person(x.edited_by).name):''):'')+'</div>':''));
+  if(!x)setTimeout(function(){var m=$('mim');if(m)m.focus();},50);}
+function miSave(id){var d=$('mid').value,m=parseFloat($('mim').value),p=($('mip').value||'').trim();
+  if(!d)return alert('Pick the date');if(d>today())return alert('That date is in the future');if(!(m>0))return alert('Enter the miles');if(m>2000)return alert('That is more than 2,000 miles. Check the number.');if(!p)return alert('Say what the trip was for');
+  rpc('mileage_save',{p_token:TOKEN,p_id:id||null,p_date:d,p_miles:Math.round(m*10)/10,p_purpose:p}).then(function(){closeSheet(true);toast(id?'Trip saved':'Trip added');miLoad(true);})
+  .catch(function(e){if(e.message!=='Signed out')alert(e.message);});}
+function miDel(id){if(!confirm('Delete this trip?'))return;
+  rpc('mileage_delete',{p_token:TOKEN,p_id:id}).then(function(){closeSheet(true);toast('Trip deleted');miLoad(true);}).catch(function(e){if(e.message!=='Signed out')alert(e.message);});}
 /* ===== owners-only checklist ===== */
 var CHECKS=null,CHK_AT=0,CHK_BUSY=false;
 function chkSet(r){CHECKS=r||[];CHK_AT=Date.now();render();}
