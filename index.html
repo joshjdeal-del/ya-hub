@@ -395,18 +395,19 @@ function render(){
   $('who').innerHTML=esc(S.me.name)+(canView&&!S.me.viewing?' <button onclick="setView(\'employee\')">Employee view</button>':'')+' <button onclick="signOut()">Sign out</button>';
   if(TAB==='team'&&!mgr())TAB='clock';if((TAB==='farms'||TAB==='insp')&&!crmOk())TAB='clock';if(TAB==='me'&&mgr())TAB='team';
   if(!mgr()&&(SUB.jf==='quotes'||SUB.jf==='bill'))SUB.jf='open';
-  var tabs=[['clock','Clock'],['tasks','Tasks'],['jobs','Jobs']];if(crmOk())tabs.push(['farms','CRM'],['insp','Inspect']);tabs.push(['msgs','Messages']);
+  var tabs=[['clock','Clock'],['tasks','Tasks'],['jobs','Jobs']];if(crmOk())tabs.push(['farms','CRM'],['insp','Inspections']);tabs.push(['msgs','Messages']);
   tabs.push(mgr()?['team','Team']:['me','My hours']);
   var un=unreadCount(),pend=mgr()?S.requests.filter(function(r){return r.status==='pending';}).length:0;
   $('nav').className='';var tdue=tDue().length;
   $('nav').innerHTML=tabs.map(function(t){var dot=(t[0]==='tasks'&&tdue)?'<span class="dot">'+tdue+'</span>':(t[0]==='msgs'&&un)?'<span class="dot">'+un+'</span>':(t[0]==='team'&&pend)?'<span class="dot">'+pend+'</span>':'';
     return '<button class="'+(TAB===t[0]?'on':'')+'" onclick="go(\''+t[0]+'\')">'+ICON[t[0]]+t[1]+dot+'</button>';}).join('');
   var f={clock:vClock,tasks:vTasks,jobs:vJobs,farms:vFarms,insp:vInsp,msgs:vMsgs,team:vTeam,me:vMe}[TAB]||vClock;
-  var keep={},rid=(running()||{}).id||'';['mb','in','rn','ck'].forEach(function(k){var el=$(k);if(el&&!(k==='rn'&&render.rid!==rid))keep[k]=el.value;});render.rid=rid;var foc=document.activeElement&&document.activeElement.id;
+  var keep={},rid=(running()||{}).id||'';['mb','in','rn','ck','ip','sp'].forEach(function(k){var el=$(k);if(el&&!(k==='rn'&&render.rid!==rid))keep[k]=el.value;});render.rid=rid;var foc=document.activeElement&&document.activeElement.id;
   var lockCard=S.login_locked?'<div class="card" style="border-color:var(--red);background:#fdecec"><b style="color:var(--red)">Sign-in is locked</b><div class="sm" style="margin:4px 0 8px">3 wrong codes were entered ('+dlbl(ymd(S.login_locked))+' '+tm(S.login_locked)+'). Nobody can sign in until an owner unlocks it. People who are already signed in are not affected.</div><button class="b" style="margin:0" onclick="unlockLogin()">Unlock sign-in</button></div>':'';
   var payB=payCard(true);$('app').innerHTML=lockCard+payB+(S.me.viewing?'<div class="card" style="border-color:var(--amb);background:var(--amb2)"><b>Employee view</b><div class="sm">This is what an employee sees: no prices, no billing, no other people\'s hours.</div><button class="b alt" style="margin-top:8px" onclick="setView(\'\')">Back to owner view</button></div>':'')+(TAB==='clock'?taskBanner():'')+f();if(TAB==='jobs'&&SUB.jf==='bill')collapse($('app'),'bill',(S.me.viewing?2:1)+(S.login_locked?1:0)+(payB?1:0));
   Object.keys(keep).forEach(function(k){var el=$(k);if(el&&keep[k]&&!(k==='rn'&&!keep[k]))el.value=keep[k];});
   if(foc&&keep[foc]!==undefined&&$(foc)){$(foc).focus();}
+  inPickShow('ip');inPickShow('sp');
   if(TAB==='msgs'&&THREAD){var b=$('msgBox');if(b)b.scrollIntoView(false);}
   tickClock();
 }
@@ -447,14 +448,14 @@ function vClock(){
   if(r){
     var j=job(r.job_id);
     h+='<div class="card"><h2>On the clock'+(j&&j.billable?'<span class="pill">billable</span>':'')+'</h2><div class="big" id="clk">'+hm(hrs(r.start_at))+'</div>'+
-      '<div class="mut">'+esc(jobName(j))+' · since '+tm(r.start_at)+' · <a href="#" onclick="startForm();return false">'+(mgr()?'Change start':'Ask to change start')+'</a></div>'+startReqLine(r)+
+      '<div class="mut">'+esc(jobName(j))+(r.inspection_id?' · <b>'+esc(inName(r.inspection_id))+'</b>':'')+' · since '+tm(r.start_at)+' · <a href="#" onclick="startForm();return false">'+(mgr()?'Change start':'Ask to change start')+'</a></div>'+startReqLine(r)+
       '<label>What are you doing</label><textarea id="rn" onblur="saveNote()">'+esc(r.note)+'</textarea>'+
-      '<label>Switch to</label><select id="sp">'+jobOptions(r.job_id)+'</select>'+
+      '<label>Switch to</label><select id="sp" onchange="inPickShow(\'sp\')">'+jobOptions(r.job_id)+'</select><div id="sp_in"></div>'+
       '<button class="b alt" onclick="doSwitch()">Switch job</button>'+
       '<button class="b alt" onclick="saveNote();splitForm(\''+r.id+'\')">Break down what I\'ve done so far</button>'+
       '<button class="b red" onclick="doOut()">Clock out</button></div>';
   }else{
-    h+='<div class="card"><h2>Off the clock</h2><label>Job</label><select id="ip">'+jobOptions(SUB.pickJob||'')+'</select>'+
+    h+='<div class="card"><h2>Off the clock</h2><label>Job</label><select id="ip" onchange="inPickShow(\'ip\')">'+jobOptions(SUB.pickJob||'')+'</select><div id="ip_in"></div>'+
       '<div class="row" style="margin-top:6px"><button class="s" onclick="newJobForm(true)">+ New job</button><span class="mut sm">for a customer that isn\'t listed</span></div>'+
       '<label>What are you doing (optional)</label><textarea id="in"></textarea>'+
       '<button class="b" onclick="doIn()">Clock in</button><div class="mut sm" style="margin-top:6px">Your location is saved when you clock in and out.</div></div>';
@@ -472,7 +473,7 @@ function vClock(){
 }
 function entryRow(e){
   var j=job(e.job_id);
-  return '<div class="tap" onclick="entryTap(\''+e.id+'\')"><div class="row"><div class="f"><b>'+esc(jobName(j))+'</b>'+(e.billable?' <span class="pill">$</span>':'')+'</div><div class="n">'+(e.end_at?hm(hrs(e.start_at,e.end_at)):'<span class="pill">running</span>')+'</div></div>'+
+  return '<div class="tap" onclick="entryTap(\''+e.id+'\')"><div class="row"><div class="f"><b>'+esc(jobName(j))+'</b>'+(e.inspection_id?' · '+esc(inName(e.inspection_id)):'')+(e.billable?' <span class="pill">$</span>':'')+'</div><div class="n">'+(e.end_at?hm(hrs(e.start_at,e.end_at)):'<span class="pill">running</span>')+'</div></div>'+
     '<div class="mut sm">'+tm(e.start_at)+' – '+(e.end_at?tm(e.end_at):'now')+(e.note?' · '+esc(e.note):'')+(e.edited?' · edited':'')+'</div></div>';
 }
 function entryTap(id){
@@ -527,9 +528,11 @@ function myRequests(){
       (q.note?'<div class="mut sm">'+esc(q.note)+'</div>':'')+(q.decision_note?'<div class="mut sm">↳ '+esc(q.decision_note)+'</div>':'')+
       (q.status==='pending'?'<button class="s" style="margin-top:4px" onclick="act(\'cancel_request\',{p_token:TOKEN,p_id:\''+q.id+'\'})">Cancel</button>':'')+'</div>';}).join('')+'</div>';
 }
-function doIn(){var j=$('ip').value;if(!j)return alert('Pick a job');var n=$('in').value;$('in').value='';busy(true);
+function doIn(){var j=$('ip').value;if(!j)return alert('Pick a job');var iv=$('ip_insp')?$('ip_insp').value:'';var n=$('in').value;$('in').value='';busy(true);
+  if(iv)return where().then(function(l){return act('insp_clock',{p_token:TOKEN,p_id:iv,p_note:n,p_lat:l.lat,p_lng:l.lng,p_acc:l.acc},function(){SUB.pickJob=null;SUB.ip_insp='';inLoad(true);toast('Clocked in on '+inName(iv));});});
   where().then(function(l){return act('clock_in',{p_token:TOKEN,p_job:j,p_note:n,p_lat:l.lat,p_lng:l.lng,p_acc:l.acc},function(){SUB.pickJob=null;toast(l.lat==null?'Clocked in (no location)':'Clocked in');});});}
-function doSwitch(){var j=$('sp').value;if(!j)return alert('Pick a job');busy(true);
+function doSwitch(){var j=$('sp').value;if(!j)return alert('Pick a job');var iv=$('sp_insp')?$('sp_insp').value:'';busy(true);
+  if(iv)return clearNote().then(where).then(function(l){return act('insp_clock',{p_token:TOKEN,p_id:iv,p_note:'',p_lat:l.lat,p_lng:l.lng,p_acc:l.acc},function(){SUB.sp_insp='';inLoad(true);toast('Switched to '+inName(iv));});});
   clearNote().then(where).then(function(l){return act('switch_job',{p_token:TOKEN,p_job:j,p_note:'',p_lat:l.lat,p_lng:l.lng,p_acc:l.acc},function(){toast('Switched');});});}
 function doOut(){if(!confirm('Clock out now?'))return;var n=$('rn').value;$('rn').value='';busy(true);
   var rid=(running()||{}).id;
@@ -989,8 +992,19 @@ var INSP=null,IN_AT=0,IN_BUSY=false;
 var IST={signed_up:'Signed up',contacted:'Contacted',scheduled:'Scheduled',done:'Done',cancelled:'Cancelled'};
 var ISTC={signed_up:'blue',contacted:'amb',scheduled:'',done:'gray',cancelled:'gray'};
 function inLoad(force){if(IN_BUSY||!TOKEN)return;if(!force&&INSP!==null&&Date.now()-IN_AT<60000)return;IN_BUSY=true;
-  rpc('insp_list',{p_token:TOKEN},true).then(function(r){IN_BUSY=false;INSP=r||[];IN_AT=Date.now();if(TAB==='insp'&&!sheetUp())render();})
+  rpc('insp_list',{p_token:TOKEN},true).then(function(r){IN_BUSY=false;INSP=r||[];IN_AT=Date.now();if((TAB==='insp'||TAB==='clock')&&!sheetUp())render();})
   .catch(function(e){IN_BUSY=false;IN_AT=Date.now();if(INSP===null)INSP=[];if(e.message!=='Signed out')alert(e.message);});}
+function inName(id){var i=(INSP||[]).filter(function(x){return x.id===id;})[0];if(!i&&INSP===null)inLoad();return i?'Inspection: '+i.name:'Inspection';}
+function inJob(id){var j=job(id);return !!(j&&j.kind==='Inspection');}
+function inPickShow(k){var sel=$(k),box=$(k+'_in');if(!sel||!box)return;var keep=$(k+'_insp')?$(k+'_insp').value:(SUB[k+'_insp']||'');
+  if(!inJob(sel.value)||!crmOk()){box.innerHTML='';return;}inLoad();
+  var l=(INSP||[]).filter(inOpen).sort(function(a,b){return a.name.localeCompare(b.name);});
+  box.innerHTML='<label>Which inspection</label><select id="'+k+'_insp" onchange="SUB[\''+k+'_insp\']=this.value"><option value="">General (no one inspection)</option>'+l.map(function(i){return '<option value="'+i.id+'"'+(i.id===keep?' selected':'')+'>'+esc(i.name)+(i.planter?' · '+esc(i.planter):'')+'</option>';}).join('')+'</select><div class="mut sm">Not billed to the customer.</div>';}
+function inClockBtn(i){if(!inOpen(i))return '';var r=running(),on=r&&r.inspection_id===i.id;
+  return '<div class="mut sm" style="margin-top:4px">'+f2(+i.hours||0)+' h logged · not billed to the customer</div>'+
+    (on?'<div class="sm" style="margin-top:6px"><span class="pill">You are clocked in on this one</span></div>':'<button class="b" onclick="inClock(\''+i.id+'\')">'+(r?'Switch my clock to this inspection':'Clock in on this inspection')+'</button>');}
+function inClock(id){var r=running();if(r&&!confirm('Switch your clock to '+inName(id)+'?'))return;closeSheet(true);busy(true);
+  (r?clearNote():Promise.resolve()).then(where).then(function(l){return act('insp_clock',{p_token:TOKEN,p_id:id,p_note:'',p_lat:l.lat,p_lng:l.lng,p_acc:l.acc},function(){inLoad(true);toast(r?'Switched to '+inName(id):'Clocked in on '+inName(id));go('clock');});});}
 function inOpen(i){return i.status!=='done'&&i.status!=='cancelled';}
 function vInsp(){inLoad();if(INSP===null)return '<div class="card"><div class="mut">Loading inspections…</div></div>';
   var f=SUB.inf||'open',all=INSP,cnt=function(fn){return all.filter(fn).length;};
@@ -1010,13 +1024,13 @@ function inRows(){var f=SUB.inf||'open',q=(SUB.inq||'').trim().toLowerCase();
   if(!l.length)return '<div class="mut">Nothing here</div>';
   return l.map(function(i){var late=i.status==='scheduled'&&i.sched_on&&i.sched_on<today();
     return '<div class="tap" onclick="inForm(\''+i.id+'\')"><div class="row"><div class="f"><b>'+esc(i.name)+'</b>'+(i.free?' <span class="pill amb">free · raffle winner</span>':'')+'</div><span class="pill '+ISTC[i.status]+'">'+IST[i.status]+'</span></div>'+
-      '<div class="mut sm">'+[i.planter?esc(i.planter):'',i.status==='scheduled'&&i.sched_on?'<span style="'+(late?'color:var(--red);font-weight:600':'')+'">'+(late?'Past due ':'On ')+dlbl(i.sched_on)+'</span>':'',i.status==='done'&&i.done_on?'Done '+dlbl(i.done_on):'',i.phone?esc(i.phone):''].filter(Boolean).join(' · ')+'</div>'+
+      '<div class="mut sm">'+[i.planter?esc(i.planter):'',i.status==='scheduled'&&i.sched_on?'<span style="'+(late?'color:var(--red);font-weight:600':'')+'">'+(late?'Past due ':'On ')+dlbl(i.sched_on)+'</span>':'',i.status==='done'&&i.done_on?'Done '+dlbl(i.done_on):'',+i.hours?f2(i.hours)+' h logged':'',i.phone?esc(i.phone):''].filter(Boolean).join(' · ')+'</div>'+
       (i.notes?'<div class="sm" style="white-space:pre-wrap;word-break:break-word">'+esc(i.notes)+'</div>':'')+'</div>';}).join('');}
 function inForm(id){var i=id?INSP.filter(function(x){return x.id===id;})[0]:{status:'signed_up',free:false,source:''};if(!i)return;
   var v=function(k){return esc(i[k]==null?'':i[k]);};
   sheet('<h3>'+(id?esc(i.name):'Add an inspection')+'</h3>'+
     (id&&i.farm_id?'<div class="sm"><a href="#" onclick="inFarm(\''+i.farm_id+'\');return false">Open in CRM'+(i.farm_name&&i.farm_name!==i.name?' ('+esc(i.farm_name)+')':'')+'</a>'+(i.phone?' · <a href="tel:'+v('phone')+'">Call '+v('phone')+'</a>':'')+'</div>':'')+
-    '<label>Name</label><input id="in_name" value="'+v('name')+'" autocapitalize="words" placeholder="Who signed up">'+
+    (id?inClockBtn(i):'')+'<label>Name</label><input id="in_name" value="'+v('name')+'" autocapitalize="words" placeholder="Who signed up">'+
     '<div class="grid2"><div><label>Phone</label><input id="in_phone" type="tel" value="'+v('phone')+'"></div><div><label>Email</label><input id="in_email" type="email" value="'+v('email')+'"></div></div>'+
     '<label>Planter</label><input id="in_planter" value="'+v('planter')+'" placeholder="Make and model, rows">'+
     '<div class="grid2"><div><label>Status</label><select id="in_status" onchange="inSt()">'+Object.keys(IST).map(function(k){return '<option value="'+k+'"'+(i.status===k?' selected':'')+'>'+IST[k]+'</option>';}).join('')+'</select></div>'+
