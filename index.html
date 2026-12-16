@@ -267,13 +267,11 @@ function vFarms(){
   var f=SUB.ff||'all',routes=[];CRM.farms.forEach(function(x){if(x.route&&routes.indexOf(x.route)<0)routes.push(x.route);});
   var nf=CRM.farms.filter(function(x){return x.active;}),fu=CRM.visits.filter(openFollow);
   var tabs=[['all','All ('+nf.length+')'],['prospect','Prospects'],['customer','Customers'],['new','Not visited'],['follow','Follow-ups'+(fu.length?' ('+fu.length+')':'')],['archived','Archived']];
-  var mdN=CRM.farms.filter(function(x){return x.route===MDFC_EV;}).length;
-  return '<button class="b" style="margin:0 0 12px;background:var(--amb)" onclick="mdfcForm()">MDFC meeting: add a person'+(mdN?' ('+mdN+' so far)':'')+'</button>'+
-    '<div class="tabs">'+tabs.map(function(t){return '<button class="'+(f===t[0]?'on':'')+'" onclick="SUB.ff=\''+t[0]+'\';render()">'+t[1]+'</button>';}).join('')+'</div>'+
+  return '<div class="tabs">'+tabs.map(function(t){return '<button class="'+(f===t[0]?'on':'')+'" onclick="SUB.ff=\''+t[0]+'\';render()">'+t[1]+'</button>';}).join('')+'</div>'+
     '<div class="row" style="margin-bottom:8px"><input class="f" id="fq" placeholder="Search name, town, note…" value="'+esc(SUB.fq||'')+'" oninput="SUB.fq=this.value;$(\'farmList\').innerHTML=farmRows()" style="margin:0">'+
       '<button class="s" style="white-space:nowrap" onclick="nearMe()">'+(SUB.near?'✓ Nearest':'Nearest')+'</button></div>'+
     (routes.length?'<select onchange="SUB.fr=this.value;render()" style="margin:0 0 10px"><option value="">All routes and events</option>'+routes.map(function(r){return '<option'+(SUB.fr===r?' selected':'')+'>'+esc(r)+'</option>';}).join('')+'</select>':'')+
-    '<div class="grid2" style="margin:0 0 12px"><button class="b" style="margin:0" onclick="farmForm(\'\')">+ Add farm</button><button class="b alt" style="margin:0" onclick="metForm()">+ Met someone</button></div>'+
+    '<div class="grid2" style="margin:0 0 12px"><button class="b" style="margin:0" onclick="farmForm(\'\')">+ Add farm</button><button class="b alt" style="margin:0" onclick="metForm()">+ Log interaction</button></div>'+
     '<div class="card"><div class="list" id="farmList">'+farmRows()+'</div></div>';
 }
 function farmRows(){
@@ -343,31 +341,31 @@ function farmForm(id){var x=id?farm(id):{name:'',status:'prospect',active:true};
     inp('route','Route','e.g. Dec 2026 Richland Co route')+'<label>Notes</label><textarea id="ff_notes">'+esc(x.notes||'')+'</textarea>'+
     (id?'<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ff_active" style="width:auto;margin:0" '+(x.active?'checked':'')+'> Active (unchecked = archived; visits are kept)</label>':'')+
     '<button class="b" onclick="saveFarm(\''+(id||'')+'\')">Save</button><button class="b ghost" onclick="'+(id?'farmView(\''+id+'\')':'closeSheet()')+'">Cancel</button>');}
-function metForm(){var ev=SUB.metEv||(load('yaMetEv')||'MDFC annual meeting Dec 2026');
-  sheet('<h3>Met someone</h3><div class="mut sm">For people you meet at a meeting or show. They go in the CRM as a prospect with this note, and you can add their farm details later.</div>'+
-    '<label>Name</label><input id="mt_n" placeholder="Who you talked to">'+
-    '<label>Farm or town (optional)</label><input id="mt_f" placeholder="e.g. Hoffert Farms, Wyndmere">'+
-    '<label>Phone (optional)</label><input id="mt_p" type="tel">'+
-    '<label>Notes</label><textarea id="mt_note" placeholder="What they run, what they asked about"></textarea>'+
-    '<label>Where you met</label><input id="mt_ev" value="'+esc(ev)+'">'+
+var HOW={person:'In person',phone:'Phone call',text:'Text',email:'Email',event:'Meeting'};
+function metForm(pre){SUB.how='person';var fs=CRM.farms.slice().sort(function(a,b){return a.name.localeCompare(b.name);});
+  sheet('<h3>Log an interaction</h3><div class="mut sm">Any contact with a customer or prospect: a stop, a call, a text, someone you met. Pick a farm already in the CRM or type a new name and it is added as a prospect.</div>'+
+    '<label>Farm or person</label><input id="mt_n" list="mt_list" autocomplete="off" placeholder="Start typing a name" value="'+esc(pre||'')+'" oninput="metHint()"><datalist id="mt_list">'+fs.map(function(x){return '<option value="'+esc(x.name)+'">';}).join('')+'</datalist>'+
+    '<div class="mut sm" id="mt_hint"></div>'+
+    '<label>How</label><div class="tabs" id="mt_how" style="margin-top:6px">'+Object.keys(HOW).map(function(k){return '<button type="button" class="'+(k==='person'?'on':'')+'" onclick="SUB.how=\''+k+'\';var b=$(\'mt_how\').children;for(var i=0;i<b.length;i++)b[i].className=\'\';this.className=\'on\'">'+HOW[k]+'</button>';}).join('')+'</div>'+
+    '<label>Talked to (optional)</label><input id="mt_t" placeholder="Who you talked to, if not the name above" autocapitalize="words">'+
+    '<div id="mt_new"><label>Town (optional, new farms only)</label><input id="mt_town"><label>Phone (optional, new farms only)</label><input id="mt_p" type="tel"></div>'+
+    '<label>Notes</label><textarea id="mt_note" placeholder="What you talked about, what they need"></textarea>'+
     '<label>Follow up on (optional, makes a task for you)</label><input type="date" id="mt_fu" min="'+today()+'">'+
-    '<button class="b" onclick="saveMet(false)">Save</button><button class="b alt" onclick="saveMet(true)">Save and add another</button>');
-  setTimeout(function(){try{$('mt_n').focus();}catch(e){}},50);}
-var MDFC_EV='MDFC annual meeting Dec 2026';
-function mdfcForm(){var n=CRM.farms.filter(function(x){return x.route===MDFC_EV;}).length;
-  sheet('<h3>MDFC annual meeting</h3><div class="mut sm">'+(n?n+' people added so far. ':'')+'Name and a quick note. Everything else can wait.</div>'+
-    '<label>Name</label><input id="mt_n" placeholder="Who you talked to" autocapitalize="words">'+
-    '<label>Farm or town (optional)</label><input id="mt_f" placeholder="e.g. Hoffert Farms, Wyndmere">'+
-    '<label>Notes</label><textarea id="mt_note" placeholder="What they run, what they asked about"></textarea>'+
-    '<button class="b" onclick="saveMet(true,true)">Save, next person</button><button class="b ghost" onclick="closeSheet();SUB.fr=MDFC_EV;render()">Done</button>');
-  setTimeout(function(){try{$('mt_n').focus();}catch(e){}},50);}
-function saveMet(again,mdfc){var gv=function(k){return $(k)?$(k).value:'';};var n=gv('mt_n').trim(),fm=gv('mt_f').trim(),ph=gv('mt_p').trim(),note=gv('mt_note'),ev=mdfc?MDFC_EV:gv('mt_ev').trim(),fu=gv('mt_fu');
-  if(!n)return alert('Type their name');if(!mdfc){SUB.metEv=ev;try{localStorage.setItem('yaMetEv',ev);}catch(e){}}
-  var town='',name=n;if(fm){var c=fm.split(',');name=c[0].trim()||n;if(c.length>1)town=c.slice(1).join(',').trim();}
+    '<button class="b" onclick="saveMet(false)">Save</button><button class="b alt" onclick="saveMet(true)">Save and log another</button>');
+  metHint();setTimeout(function(){try{if(!pre)$('mt_n').focus();}catch(e){}},50);}
+function metFarm(){var n=($('mt_n')?$('mt_n').value:'').trim().toLowerCase();if(!n)return null;
+  return CRM.farms.filter(function(x){return x.active&&x.name.trim().toLowerCase()===n;})[0]||CRM.farms.filter(function(x){return x.name.trim().toLowerCase()===n;})[0]||null;}
+function metHint(){var h=$('mt_hint'),nw=$('mt_new');if(!h)return;var f=metFarm(),n=($('mt_n').value||'').trim();
+  h.innerHTML=f?'Logs on <b>'+esc(f.name)+'</b>'+(f.status==='customer'?' (customer)':' (prospect)')+(f.active?'':' · archived'):(n?'New: <b>'+esc(n)+'</b> is added to the CRM as a prospect':'');
+  if(nw)nw.style.display=f?'none':'block';}
+function saveMet(again){var gv=function(k){return $(k)?$(k).value:'';};var n=gv('mt_n').trim(),t=gv('mt_t').trim(),ph=gv('mt_p').trim(),town=gv('mt_town').trim(),fu=gv('mt_fu'),how=SUB.how||'person';
+  var note=gv('mt_note').trim();if(how!=='person')note=HOW[how]+(note?': '+note:'');
+  if(!n)return alert('Type the farm or person');var f=metFarm();
   toast('Saving…');
-  where().then(function(l){return rpc('crm_save_farm',{p_token:TOKEN,f:{name:name,status:'prospect',contact:n,phone:ph,town:town,route:ev}}).then(function(r){
-    return rpc('crm_log_visit',{p_token:TOKEN,v:{farm_id:r.id,outcome:'talked',talked_to:n,note:note,follow_up:fu,lat:l.lat,lng:l.lng,acc:l.acc}});});})
-    .then(function(){CRM_AT=0;return loadCrm(true);}).then(function(){toast('Saved '+n);if(fu)refresh(true);if(again)(mdfc?mdfcForm:metForm)();else{closeSheet();SUB.fr=ev;render();}})
+  where().then(function(l){
+    var p=f?Promise.resolve({id:f.id}):rpc('crm_save_farm',{p_token:TOKEN,f:{name:n,status:'prospect',contact:t||n,phone:ph,town:town}});
+    return p.then(function(r){return rpc('crm_log_visit',{p_token:TOKEN,v:{farm_id:r.id,outcome:'talked',talked_to:t||(f?'':n),note:note,follow_up:fu,lat:l.lat,lng:l.lng,acc:l.acc}});});})
+    .then(function(){CRM_AT=0;return loadCrm(true);}).then(function(){toast('Saved: '+(f?f.name:n));if(fu)refresh(true);if(again)metForm();else closeSheet();})
     .catch(function(e){if(e.message!=='Signed out')alert(e.message);});}
 function pinHere(){toast('Getting your location…');where().then(function(l){if(l.lat==null)return alert('Location is off for this app.');$('ff_ll').value=l.lat.toFixed(6)+', '+l.lng.toFixed(6);});}
 function saveFarm(id){var g=function(k){return $('ff_'+k)?$('ff_'+k).value:'';},ll=g('ll').split(','),lat='',lng='';
