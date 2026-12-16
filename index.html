@@ -226,7 +226,7 @@ function key(x){
   if(typed.length===4){var c=typed;typed='';
     rpc('login',{p_code:c}).then(function(r){if(!r.ok){if(r.email)AUTH.mode='email';padView(r.why);return;}TOKEN=r.token;store('yaToken',TOKEN);boot();}).catch(function(e){padView(e.message);});}
 }
-function signOut(silent){if(TOKEN&&!silent)rpc('logout',{p_token:TOKEN},true).catch(function(){});TOKEN='';S=null;CHECKS=null;MILES=null;PAUTH=null;AUTH.mode=null;store('yaToken',null);clearInterval(boot.t);padView(silent?'Signed out — enter your code':'');}
+function signOut(silent){if(TOKEN&&!silent)rpc('logout',{p_token:TOKEN},true).catch(function(){});TOKEN='';S=null;CHECKS=null;MILES=null;INSP=null;PAUTH=null;AUTH.mode=null;store('yaToken',null);clearInterval(boot.t);padView(silent?'Signed out — enter your code':'');}
 
 /* ===== data ===== */
 function range(){
@@ -379,6 +379,7 @@ function saveFarm(id){var g=function(k){return $('ff_'+k)?$('ff_'+k).value:'';},
 
 /* ===== shell ===== */
 var ICON={
+ insp:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 12l2 2 4-4"/></svg>',
  clock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
  tasks:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>',
  jobs:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>',
@@ -392,15 +393,15 @@ function render(){
   if(!S)return;
   var real=S.me.real||S.me.role,canView=real==='admin'||real==='partner';
   $('who').innerHTML=esc(S.me.name)+(canView&&!S.me.viewing?' <button onclick="setView(\'employee\')">Employee view</button>':'')+' <button onclick="signOut()">Sign out</button>';
-  if(TAB==='team'&&!mgr())TAB='clock';if(TAB==='farms'&&!crmOk())TAB='clock';if(TAB==='me'&&mgr())TAB='team';
+  if(TAB==='team'&&!mgr())TAB='clock';if((TAB==='farms'||TAB==='insp')&&!crmOk())TAB='clock';if(TAB==='me'&&mgr())TAB='team';
   if(!mgr()&&(SUB.jf==='quotes'||SUB.jf==='bill'))SUB.jf='open';
-  var tabs=[['clock','Clock'],['tasks','Tasks'],['jobs','Jobs']];if(crmOk())tabs.push(['farms','CRM']);tabs.push(['msgs','Messages']);
+  var tabs=[['clock','Clock'],['tasks','Tasks'],['jobs','Jobs']];if(crmOk())tabs.push(['farms','CRM'],['insp','Inspect']);tabs.push(['msgs','Messages']);
   tabs.push(mgr()?['team','Team']:['me','My hours']);
   var un=unreadCount(),pend=mgr()?S.requests.filter(function(r){return r.status==='pending';}).length:0;
   $('nav').className='';var tdue=tDue().length;
   $('nav').innerHTML=tabs.map(function(t){var dot=(t[0]==='tasks'&&tdue)?'<span class="dot">'+tdue+'</span>':(t[0]==='msgs'&&un)?'<span class="dot">'+un+'</span>':(t[0]==='team'&&pend)?'<span class="dot">'+pend+'</span>':'';
     return '<button class="'+(TAB===t[0]?'on':'')+'" onclick="go(\''+t[0]+'\')">'+ICON[t[0]]+t[1]+dot+'</button>';}).join('');
-  var f={clock:vClock,tasks:vTasks,jobs:vJobs,farms:vFarms,msgs:vMsgs,team:vTeam,me:vMe}[TAB]||vClock;
+  var f={clock:vClock,tasks:vTasks,jobs:vJobs,farms:vFarms,insp:vInsp,msgs:vMsgs,team:vTeam,me:vMe}[TAB]||vClock;
   var keep={},rid=(running()||{}).id||'';['mb','in','rn','ck'].forEach(function(k){var el=$(k);if(el&&!(k==='rn'&&render.rid!==rid))keep[k]=el.value;});render.rid=rid;var foc=document.activeElement&&document.activeElement.id;
   var lockCard=S.login_locked?'<div class="card" style="border-color:var(--red);background:#fdecec"><b style="color:var(--red)">Sign-in is locked</b><div class="sm" style="margin:4px 0 8px">3 wrong codes were entered ('+dlbl(ymd(S.login_locked))+' '+tm(S.login_locked)+'). Nobody can sign in until an owner unlocks it. People who are already signed in are not affected.</div><button class="b" style="margin:0" onclick="unlockLogin()">Unlock sign-in</button></div>':'';
   var payB=payCard(true);$('app').innerHTML=lockCard+payB+(S.me.viewing?'<div class="card" style="border-color:var(--amb);background:var(--amb2)"><b>Employee view</b><div class="sm">This is what an employee sees: no prices, no billing, no other people\'s hours.</div><button class="b alt" style="margin-top:8px" onclick="setView(\'\')">Back to owner view</button></div>':'')+(TAB==='clock'?taskBanner():'')+f();if(TAB==='jobs'&&SUB.jf==='bill')collapse($('app'),'bill',(S.me.viewing?2:1)+(S.login_locked?1:0)+(payB?1:0));
@@ -983,6 +984,60 @@ function vTeam(){
   return '<div class="tabs">'+tabs.map(function(t){return '<button class="'+(f===t[0]?'on':'')+'" onclick="SUB.mf=\''+t[0]+'\';render()">'+t[1]+'</button>';}).join('')+'</div>'+
     ({now:tNow,feed:tFeed,hours:tHours,entries:tEntries,req:tReq,bill:tBill,miles:tMiles,list:tList,ppl:tPeople}[f]||tNow)();
 }
+/* ===== planter inspections (tracker) ===== */
+var INSP=null,IN_AT=0,IN_BUSY=false;
+var IST={signed_up:'Signed up',contacted:'Contacted',scheduled:'Scheduled',done:'Done',cancelled:'Cancelled'};
+var ISTC={signed_up:'blue',contacted:'amb',scheduled:'',done:'gray',cancelled:'gray'};
+function inLoad(force){if(IN_BUSY||!TOKEN)return;if(!force&&INSP!==null&&Date.now()-IN_AT<60000)return;IN_BUSY=true;
+  rpc('insp_list',{p_token:TOKEN},true).then(function(r){IN_BUSY=false;INSP=r||[];IN_AT=Date.now();if(TAB==='insp'&&!sheetUp())render();})
+  .catch(function(e){IN_BUSY=false;IN_AT=Date.now();if(INSP===null)INSP=[];if(e.message!=='Signed out')alert(e.message);});}
+function inOpen(i){return i.status!=='done'&&i.status!=='cancelled';}
+function vInsp(){inLoad();if(INSP===null)return '<div class="card"><div class="mut">Loading inspections…</div></div>';
+  var f=SUB.inf||'open',all=INSP,cnt=function(fn){return all.filter(fn).length;};
+  var tabs=[['open','To do ('+cnt(inOpen)+')'],['scheduled','Scheduled ('+cnt(function(i){return i.status==='scheduled';})+')'],['done','Done ('+cnt(function(i){return i.status==='done';})+')'],['cancelled','Cancelled'],['all','All ('+all.length+')']];
+  return '<div class="tabs">'+tabs.map(function(t){return '<button class="'+(f===t[0]?'on':'')+'" onclick="SUB.inf=\''+t[0]+'\';render()">'+t[1]+'</button>';}).join('')+'</div>'+
+    '<div class="row" style="margin-bottom:8px"><input class="f" id="inq" placeholder="Search name, planter, note…" value="'+esc(SUB.inq||'')+'" oninput="SUB.inq=this.value;$(\'inList\').innerHTML=inRows()" style="margin:0"></div>'+
+    '<button class="b" style="margin:0 0 12px" onclick="inForm(\'\')">+ Add inspection</button>'+
+    '<div class="card"><div class="list" id="inList">'+inRows()+'</div></div>';}
+function inRows(){var f=SUB.inf||'open',q=(SUB.inq||'').trim().toLowerCase();
+  var l=INSP.filter(function(i){
+    if(f==='open'&&!inOpen(i))return false;if(f!=='open'&&f!=='all'&&i.status!==f)return false;
+    if(q&&[i.name,i.planter,i.phone,i.email,i.notes,i.source,i.farm_name].join(' ').toLowerCase().indexOf(q)<0)return false;return true;});
+  var rk={scheduled:0,contacted:1,signed_up:2,done:3,cancelled:4};
+  l.sort(function(a,b){if(rk[a.status]!==rk[b.status])return rk[a.status]-rk[b.status];
+    if(a.status==='scheduled')return (a.sched_on||'9').localeCompare(b.sched_on||'9');if(a.status==='done')return (b.done_on||'').localeCompare(a.done_on||'');
+    return (a.free===b.free?0:a.free?-1:1)||a.created_at.localeCompare(b.created_at);});
+  if(!l.length)return '<div class="mut">Nothing here</div>';
+  return l.map(function(i){var late=i.status==='scheduled'&&i.sched_on&&i.sched_on<today();
+    return '<div class="tap" onclick="inForm(\''+i.id+'\')"><div class="row"><div class="f"><b>'+esc(i.name)+'</b>'+(i.free?' <span class="pill amb">free · raffle winner</span>':'')+'</div><span class="pill '+ISTC[i.status]+'">'+IST[i.status]+'</span></div>'+
+      '<div class="mut sm">'+[i.planter?esc(i.planter):'',i.status==='scheduled'&&i.sched_on?'<span style="'+(late?'color:var(--red);font-weight:600':'')+'">'+(late?'Past due ':'On ')+dlbl(i.sched_on)+'</span>':'',i.status==='done'&&i.done_on?'Done '+dlbl(i.done_on):'',i.phone?esc(i.phone):''].filter(Boolean).join(' · ')+'</div>'+
+      (i.notes?'<div class="sm" style="white-space:pre-wrap;word-break:break-word">'+esc(i.notes)+'</div>':'')+'</div>';}).join('');}
+function inForm(id){var i=id?INSP.filter(function(x){return x.id===id;})[0]:{status:'signed_up',free:false,source:''};if(!i)return;
+  var v=function(k){return esc(i[k]==null?'':i[k]);};
+  sheet('<h3>'+(id?esc(i.name):'Add an inspection')+'</h3>'+
+    (id&&i.farm_id?'<div class="sm"><a href="#" onclick="inFarm(\''+i.farm_id+'\');return false">Open in CRM'+(i.farm_name&&i.farm_name!==i.name?' ('+esc(i.farm_name)+')':'')+'</a>'+(i.phone?' · <a href="tel:'+v('phone')+'">Call '+v('phone')+'</a>':'')+'</div>':'')+
+    '<label>Name</label><input id="in_name" value="'+v('name')+'" autocapitalize="words" placeholder="Who signed up">'+
+    '<div class="grid2"><div><label>Phone</label><input id="in_phone" type="tel" value="'+v('phone')+'"></div><div><label>Email</label><input id="in_email" type="email" value="'+v('email')+'"></div></div>'+
+    '<label>Planter</label><input id="in_planter" value="'+v('planter')+'" placeholder="Make and model, rows">'+
+    '<div class="grid2"><div><label>Status</label><select id="in_status" onchange="inSt()">'+Object.keys(IST).map(function(k){return '<option value="'+k+'"'+(i.status===k?' selected':'')+'>'+IST[k]+'</option>';}).join('')+'</select></div>'+
+    '<div id="in_sw"><label>Scheduled for</label><input id="in_sched" type="date" value="'+v('sched_on')+'"></div></div>'+
+    '<div id="in_dw"><label>Done on</label><input id="in_done" type="date" value="'+(i.done_on||'')+'" max="'+today()+'"></div>'+
+    '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="in_free" style="width:auto;margin:0"'+(i.free?' checked':'')+'> Free (raffle winner)</label>'+
+    '<label>Where they signed up</label><input id="in_src" value="'+v('source')+'" placeholder="e.g. Minn-Dak annual meeting Dec 10, 2026">'+
+    '<label>Notes</label><textarea id="in_notes" placeholder="Rows, what they want checked, best time to call">'+v('notes')+'</textarea>'+
+    '<button class="b" onclick="inSave(\''+(id||'')+'\')">Save</button>'+(id?'<button class="b red" onclick="inDel(\''+id+'\')">Delete</button>':'')+
+    (id?'<div class="mut sm" style="margin-top:8px">Added '+dlbl(ymd(i.created_at))+(i.created_by?' by '+esc(person(i.created_by).name):'')+(i.edited_at?' · changed '+ago(i.edited_at)+(i.edited_by?' by '+esc(person(i.edited_by).name):''):'')+'</div>':'<div class="mut sm" style="margin-top:8px">A new name is added to the CRM as a prospect, or matched to the farm already there.</div>'));
+  inSt();if(!id)setTimeout(function(){try{$('in_name').focus();}catch(e){}},50);}
+function inSt(){var s=$('in_status')?$('in_status').value:'';if($('in_sw'))$('in_sw').style.visibility=(s==='scheduled'||s==='done')?'visible':'hidden';if($('in_dw'))$('in_dw').style.display=s==='done'?'block':'none';
+  if(s==='done'&&$('in_done')&&!$('in_done').value)$('in_done').value=today();}
+function inSave(id){var g=function(k){return $('in_'+k)?$('in_'+k).value:'';};var st=g('status');
+  if(!g('name').trim())return alert('Type their name');if(st==='scheduled'&&!g('sched'))return alert('Pick the date it\'s scheduled for');
+  var i=id?INSP.filter(function(x){return x.id===id;})[0]:null;
+  var p={id:id||'',farm_id:i?i.farm_id:'',name:g('name'),phone:g('phone'),email:g('email'),planter:g('planter'),status:st,sched_on:(st==='scheduled'||st==='done')?g('sched'):'',done_on:st==='done'?g('done'):'',free:$('in_free').checked,source:g('src'),notes:g('notes')};
+  rpc('insp_save',{p_token:TOKEN,p:p}).then(function(){closeSheet(true);toast('Saved');CRM_AT=0;inLoad(true);}).catch(function(e){if(e.message!=='Signed out')alert(e.message);});}
+function inDel(id){if(!confirm('Delete this inspection? The farm stays in the CRM.'))return;
+  rpc('insp_delete',{p_token:TOKEN,p_id:id}).then(function(){closeSheet(true);toast('Deleted');inLoad(true);}).catch(function(e){if(e.message!=='Signed out')alert(e.message);});}
+function inFarm(fid){var go2=function(){if(farm(fid))farmView(fid);else alert('That farm isn\'t in the CRM list.');};if(CRM&&farm(fid))return go2();loadCrm(true).then(go2);}
 /* ===== mileage (personal vehicle) ===== */
 var MILES=null,MI_AT=0,MI_BUSY=false;
 function miLoad(force){if(MI_BUSY||!TOKEN)return;if(!force&&MILES!==null&&Date.now()-MI_AT<60000)return;MI_BUSY=true;
