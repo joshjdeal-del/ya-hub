@@ -226,7 +226,7 @@ function key(x){
   if(typed.length===4){var c=typed;typed='';
     rpc('login',{p_code:c}).then(function(r){if(!r.ok){if(r.email)AUTH.mode='email';padView(r.why);return;}TOKEN=r.token;store('yaToken',TOKEN);boot();}).catch(function(e){padView(e.message);});}
 }
-function signOut(silent){if(TOKEN&&!silent)rpc('logout',{p_token:TOKEN},true).catch(function(){});TOKEN='';S=null;CHECKS=null;MILES=null;INSP=null;PAUTH=null;AUTH.mode=null;store('yaToken',null);clearInterval(boot.t);padView(silent?'Signed out — enter your code':'');}
+function signOut(silent){if(TOKEN&&!silent)rpc('logout',{p_token:TOKEN},true).catch(function(){});TOKEN='';S=null;CHECKS=null;MILES=null;STUBS=null;INSP=null;PAUTH=null;AUTH.mode=null;store('yaToken',null);clearInterval(boot.t);padView(silent?'Signed out — enter your code':'');}
 
 /* ===== data ===== */
 function range(){
@@ -975,7 +975,7 @@ function hoursCard(pid,showName){
 function vMe(){
   var per=PER||periodOf(today());
   var es=S.entries.filter(function(e){return e.person_id===S.me.id&&ymd(e.start_at)>=per.start&&ymd(e.start_at)<=per.end;}).slice().reverse();
-  return perBar()+hoursCard(S.me.id,false)+miCard(false)+'<div class="card"><h2>Entries</h2>'+(es.length?'<div class="list">'+es.map(function(e){return '<div class="tap" onclick="entryTap(\''+e.id+'\')"><div class="row"><div class="f"><b>'+esc(jobById(e.job_id))+'</b></div><div class="n">'+(e.end_at?f2(hrs(e.start_at,e.end_at)):'running')+'</div></div><div class="mut sm">'+dlbl(ymd(e.start_at))+' · '+tm(e.start_at)+' – '+(e.end_at?tm(e.end_at):'now')+(e.note?' · '+esc(e.note):'')+'</div></div>';}).join('')+'</div>':'<div class="mut">None</div>')+'</div>';
+  return perBar()+hoursCard(S.me.id,false)+miCard(false)+stubCard(false)+'<div class="card"><h2>Entries</h2>'+(es.length?'<div class="list">'+es.map(function(e){return '<div class="tap" onclick="entryTap(\''+e.id+'\')"><div class="row"><div class="f"><b>'+esc(jobById(e.job_id))+'</b></div><div class="n">'+(e.end_at?f2(hrs(e.start_at,e.end_at)):'running')+'</div></div><div class="mut sm">'+dlbl(ymd(e.start_at))+' · '+tm(e.start_at)+' – '+(e.end_at?tm(e.end_at):'now')+(e.note?' · '+esc(e.note):'')+'</div></div>';}).join('')+'</div>':'<div class="mut">None</div>')+'</div>';
 }
 
 /* ===== TEAM (managers) ===== */
@@ -1052,6 +1052,43 @@ function inSave(id){var g=function(k){return $('in_'+k)?$('in_'+k).value:'';};va
 function inDel(id){if(!confirm('Delete this inspection? The farm stays in the CRM.'))return;
   rpc('insp_delete',{p_token:TOKEN,p_id:id}).then(function(){closeSheet(true);toast('Deleted');inLoad(true);}).catch(function(e){if(e.message!=='Signed out')alert(e.message);});}
 function inFarm(fid){var go2=function(){if(farm(fid))farmView(fid);else alert('That farm isn\'t in the CRM list.');};if(CRM&&farm(fid))return go2();loadCrm(true).then(go2);}
+/* ===== paystubs (each person sees only their own; admin adds them) ===== */
+var STUBS=null,ST_AT=0,ST_BUSY=false;
+function stLoad(force){if(ST_BUSY||!TOKEN)return;if(!force&&STUBS!==null&&Date.now()-ST_AT<60000)return;ST_BUSY=true;
+  rpc('ya_stub_list',{p_token:TOKEN},true).then(function(r){ST_BUSY=false;STUBS=r||[];ST_AT=Date.now();if(!sheetUp())render();})
+  .catch(function(){ST_BUSY=false;ST_AT=Date.now();if(STUBS===null)STUBS=[];});}
+function stRow(x,mgr){return '<div class="row"><div class="f"><b>Paid '+dlbl(x.pay_date)+'</b>'+(x.period_from||x.period_to?'<div class="mut sm">Pay period '+(x.period_from?dlbl(x.period_from):'')+' – '+(x.period_to?dlbl(x.period_to):'')+'</div>':'')+'</div><button class="s" onclick="stGet(\''+x.id+'\')">Open</button>'+(mgr?' <button class="s" onclick="stDel(\''+x.id+'\')">Remove</button>':'')+'</div>';}
+function stYears(l,mgr){if(!l.length)return '<div class="mut">None yet</div>';var ys={},o=[];l.forEach(function(x){var y=x.pay_date.slice(0,4);if(!ys[y]){ys[y]=[];o.push(y);}ys[y].push(x);});
+  return o.map(function(y,i){return '<details'+(i===0&&!mgr?' open':'')+'><summary style="cursor:pointer;padding:8px 0"><b>'+y+'</b> <span class="mut sm">'+ys[y].length+' paystub'+(ys[y].length===1?'':'s')+'</span></summary>'+ys[y].map(function(x){return stRow(x,mgr);}).join('')+'</details>';}).join('');}
+function stubCard(mgr){if(mgr&&!admin())return '';stLoad();var all=STUBS||[];
+  if(!mgr){var mine=all.filter(function(x){return x.person_id===S.me.id;});if(!mine.length&&S.me.role!=='employee')return '';
+    return '<div class="card"><h2>Paystubs</h2><div class="mut sm" style="margin-bottom:6px">Only you and Josh can open these.</div>'+(STUBS===null?'<div class="mut">Loading…</div>':stYears(mine,false))+'</div>';}
+  var ids=[];all.forEach(function(x){if(ids.indexOf(x.person_id)<0)ids.push(x.person_id);});
+  return '<div class="card"><h2>Paystubs</h2><div class="mut sm" style="margin-bottom:6px">Each person sees only their own. Partners do not see these.</div><button class="b" onclick="stForm()">+ Add paystubs</button>'+
+    (STUBS===null?'<div class="mut" style="margin-top:10px">Loading…</div>':ids.map(function(id){return '<h3 style="margin:12px 0 0">'+esc(person(id).name)+'</h3>'+stYears(all.filter(function(x){return x.person_id===id;}),true);}).join(''))+'</div>';}
+function stGet(id){toast('Getting the paystub…');
+  rpc('ya_stub_get',{p_token:TOKEN,p_id:id}).then(function(r){var bin=atob(String(r.data).replace(/\s/g,'')),n=bin.length,u=new Uint8Array(n);for(var i=0;i<n;i++)u[i]=bin.charCodeAt(i);
+    var url=URL.createObjectURL(new Blob([u],{type:r.mime||'application/pdf'})),a=document.createElement('a');a.href=url;a.download=r.filename||'paystub.pdf';a.target='_blank';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url);},60000);})
+  .catch(function(e){if(e.message!=='Signed out')alert(e.message);});}
+function stDel(id){if(!confirm('Remove this paystub from the app?'))return;rpc('ya_stub_delete',{p_token:TOKEN,p_id:id}).then(function(){toast('Removed');stLoad(true);}).catch(function(e){if(e.message!=='Signed out')alert(e.message);});}
+function stForm(){var ps=S.people.filter(function(p){return p.active&&p.role==='employee';});
+  sheet('<h2>Add paystubs</h2><label>Whose paystubs</label><select id="stp">'+ps.map(function(p){return '<option value="'+p.id+'">'+esc(p.name)+'</option>';}).join('')+'</select>'+
+    '<label>PDF files from Gusto (pick one or many)</label><input type="file" id="stf" accept="application/pdf" multiple onchange="stPick()">'+
+    '<div id="stl" class="mut sm" style="margin-top:8px">A file name that starts with the pay date, like 2026-12-31, fills the date in.</div><button class="b" id="stb" onclick="stSave()">Add</button>');}
+function stMeta(n){var m=n.match(/^(\d{4})-(\d\d)-(\d\d)/);if(!m)return {};var o={pay_date:m[0]},p=n.match(/ (\d\d)-(\d\d) to (\d\d)-(\d\d) /);
+  if(p){var y=function(mo){return mo>m[2]?+m[1]-1:+m[1];};o.period_from=y(p[1])+'-'+p[1]+'-'+p[2];o.period_to=y(p[3])+'-'+p[3]+'-'+p[4];}return o;}
+function stPick(){var fs=[].slice.call($('stf').files);$('stl').innerHTML=fs.map(function(f,i){return '<div class="row"><div class="f" style="word-break:break-word">'+esc(f.name)+'</div><input type="date" id="std'+i+'" style="width:150px" value="'+(stMeta(f.name).pay_date||'')+'"></div>';}).join('');}
+function stSave(){var fs=[].slice.call($('stf').files),pid=$('stp').value,nm=person(pid).name;if(!fs.length)return alert('Pick the files');
+  for(var i=0;i<fs.length;i++)if(!$('std'+i).value)return alert('Enter the pay date for '+fs[i].name);
+  var odd=fs.filter(function(f){return f.name.toLowerCase().indexOf(nm.toLowerCase())<0;});
+  if(odd.length&&!confirm(odd.length+' file name(s) do not say '+nm+'. Are they all '+nm+'\'s paystubs?'))return;
+  var ds=fs.map(function(f,k){return $('std'+k).value;}),n=0,dup=0;$('stb').disabled=true;
+  var go1=function(k){if(k>=fs.length){closeSheet(true);toast(n+' added'+(dup?', '+dup+' already there':''));return stLoad(true);}
+    $('stb').textContent='Adding '+(k+1)+' of '+fs.length+'…';var f=fs[k],fr=new FileReader();
+    fr.onload=function(){var m=stMeta(f.name);if(m.pay_date!==ds[k])m={};m.pay_date=ds[k];m.filename=f.name;m.mime='application/pdf';
+      rpc('ya_stub_add',{p_token:TOKEN,p_person:pid,p_meta:m,p_data:String(fr.result).split(',')[1]},true).then(function(r){r&&r.dup?dup++:n++;go1(k+1);})
+      .catch(function(e){if(e.message==='Signed out')return;$('stb').disabled=false;$('stb').textContent='Add';stLoad(true);alert(f.name+': '+e.message);});};
+    fr.readAsDataURL(f);};go1(0);}
 /* ===== mileage (personal vehicle) ===== */
 var MILES=null,MI_AT=0,MI_BUSY=false;
 function miLoad(force){if(MI_BUSY||!TOKEN)return;if(!force&&MILES!==null&&Date.now()-MI_AT<60000)return;MI_BUSY=true;
@@ -1230,7 +1267,7 @@ function tBill(){
 function backupNow(){rpc('backup_now',{p_token:TOKEN}).then(function(b){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(b,null,1)],{type:'application/json'}));a.download='YA Hub backup '+today()+'.json';document.body.appendChild(a);a.click();a.remove();toast('Backup downloaded');}).catch(function(e){alert(e.message);});}
 function tPeople(){
   var shop=S.settings.shop;
-  return '<button class="b" style="margin:0 0 12px" onclick="personForm(\'\')">+ Add person</button><div class="card"><div class="list">'+S.people.map(function(p){return '<div class="tap" onclick="personForm(\''+p.id+'\')"><div class="row"><div class="f"><b>'+esc(p.name)+'</b></div><span class="pill '+(p.active?'':'gray')+'">'+p.role+'</span></div><div class="mut sm">'+authLine(p)+(p.note?' · '+esc(p.note):'')+'</div></div>';}).join('')+'</div></div>'+
+  return '<button class="b" style="margin:0 0 12px" onclick="personForm(\'\')">+ Add person</button>'+stubCard(true)+'<div class="card"><div class="list">'+S.people.map(function(p){return '<div class="tap" onclick="personForm(\''+p.id+'\')"><div class="row"><div class="f"><b>'+esc(p.name)+'</b></div><span class="pill '+(p.active?'':'gray')+'">'+p.role+'</span></div><div class="mut sm">'+authLine(p)+(p.note?' · '+esc(p.note):'')+'</div></div>';}).join('')+'</div></div>'+
     (S.me.role==='admin'?'<div class="card"><h2>Who shows in which list</h2><div class="mut sm" style="margin-bottom:6px">Untick someone to leave them out of a pick list. It does not change what they can sign in to or see.</div><div class="row" style="font-weight:600"><div class="f"></div><div style="width:86px;text-align:center" class="sm">Log hours</div><div style="width:70px;text-align:center" class="sm">Tasks</div></div>'+S.people.filter(function(p){return p.active;}).map(function(p){var canT=p.role!=='employee';
       return '<div class="row" style="align-items:center"><div class="f">'+esc(p.name)+' <span class="mut sm">'+p.role+'</span></div><div style="width:86px;text-align:center">'+(canT?'<input type="checkbox" style="width:auto"'+(p.in_time!==false?' checked':'')+' onchange="listSet(\''+p.id+'\',this.checked,null)">':'<span class="mut sm" title="Employees clock their own time">own clock</span>')+'</div><div style="width:70px;text-align:center"><input type="checkbox" style="width:auto"'+(p.in_tasks!==false?' checked':'')+' onchange="listSet(\''+p.id+'\',null,this.checked)"></div></div>';}).join('')+'<div class="mut sm" style="margin-top:6px">Log hours: the "Who" list when an owner logs time for someone else. Tasks: the "Who" boxes on a task. Someone already on a task stays on it.</div></div>':'')+
     '<div class="mut sm" style="margin-bottom:12px">Owners (admin and partners): everything, including prices, billing and the Feed; their time is for billing only, never payroll. Employees: clock, tasks, messages, jobs, parts check-offs and change orders, but no prices, no billing and no one else\'s payroll hours; time fixes go through a request. Helpers have no login; an owner logs their time by hand and it never counts as payroll. Use "Employee view" at the top to see exactly what an employee sees.</div>'+
